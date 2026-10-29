@@ -140,3 +140,86 @@ def test_qr_token_protection(client, auth_headers_admin, auth_headers_operador):
     resp_admin = client.get(f"/piedras/{piedra_id}/historial", headers=auth_headers_admin)
     assert resp_admin.status_code == 200
 
+
+def test_change_password_flow(client, auth_headers_admin):
+    # 1. Register a test user with a known password via Admin
+    reg_resp = client.post(
+        "/auth/register",
+        json={
+            "username": "pwd_test_user",
+            "password": "oldPassword123",
+            "rol": "Operador",
+            "nombre": "Usuario Prueba Password",
+            "cedula": "998877",
+            "telefono": "3001234567"
+        },
+        headers=auth_headers_admin
+    )
+    assert reg_resp.status_code == 200
+
+    # 2. Authenticate as the newly created user
+    login_resp = client.post(
+        "/auth/token",
+        data={"username": "pwd_test_user", "password": "oldPassword123"}
+    )
+    assert login_resp.status_code == 200
+    user_token = login_resp.json()["access_token"]
+    user_headers = {"Authorization": f"Bearer {user_token}"}
+
+    # 3. Unauthenticated request should fail with 401
+    unauth_resp = client.post(
+        "/auth/change-password",
+        json={"current_password": "oldPassword123", "new_password": "newPassword456"}
+    )
+    assert unauth_resp.status_code == 401
+
+    # 4. Wrong current password should fail with 400
+    wrong_cur_resp = client.post(
+        "/auth/change-password",
+        json={"current_password": "wrongPassword", "new_password": "newPassword456"},
+        headers=user_headers
+    )
+    assert wrong_cur_resp.status_code == 400
+    assert "incorrecta" in wrong_cur_resp.json()["detail"]
+
+    # 5. Same password as current should fail with 400
+    same_pwd_resp = client.post(
+        "/auth/change-password",
+        json={"current_password": "oldPassword123", "new_password": "oldPassword123"},
+        headers=user_headers
+    )
+    assert same_pwd_resp.status_code == 400
+    assert "diferente" in same_pwd_resp.json()["detail"]
+
+    # 6. Short password (< 6 chars) should fail with 422
+    short_pwd_resp = client.post(
+        "/auth/change-password",
+        json={"current_password": "oldPassword123", "new_password": "123"},
+        headers=user_headers
+    )
+    assert short_pwd_resp.status_code == 422
+
+    # 7. Valid password change succeeds
+    ok_resp = client.post(
+        "/auth/change-password",
+        json={"current_password": "oldPassword123", "new_password": "newPassword456"},
+        headers=user_headers
+    )
+    assert ok_resp.status_code == 200
+    assert "exitosamente" in ok_resp.json()["message"]
+
+    # 8. Old password should no longer work
+    old_login = client.post(
+        "/auth/token",
+        data={"username": "pwd_test_user", "password": "oldPassword123"}
+    )
+    assert old_login.status_code == 401
+
+    # 9. New password works
+    new_login = client.post(
+        "/auth/token",
+        data={"username": "pwd_test_user", "password": "newPassword456"}
+    )
+    assert new_login.status_code == 200
+
+

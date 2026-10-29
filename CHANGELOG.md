@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Cambio de Contraseña en el Navegador (`/change-password` y `POST /auth/change-password`)**:
+  - Endpoint autenticado `POST /auth/change-password` con verificación criptográfica `bcrypt` de la contraseña actual, validación de longitud mínima (6 caracteres) y bloqueo de reutilización de la misma clave.
+  - Componente [`ChangePassword.jsx`](frontend/src/components/ChangePassword.jsx) integrado con ruta protegida `/change-password` y acceso directo desde [`Navbar.jsx`](frontend/src/components/Navbar.jsx).
+  - Pruebas unitarias en `backend/tests/test_api.py` (`test_change_password_flow`) y `frontend/src/App.test.jsx`.
 - **Áreas de Custodia / Ubicaciones**: Nuevo router `backend/app/routers/ubicaciones.py` (`/ubicaciones/`) con autosembrado de etapas departamentales y de custodia (*Recepción*, *Bóveda / Caja Fuerte*, *Área de Desbaste*, *Área de Talla*, *Control de Calidad*, *En manos del Cliente*).
 - **Selector de Custodia en Frontend**: Selector dinámico de área de custodia en `StoneViewer.jsx`, con herencia automática entre estados y badge histórico.
 - **Tokens Criptográficos en Códigos QR (Anti-Enumeración / Anti-Falsificación)**:

@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Persona
 from ..auth import verify_password, create_access_token, ACCESS_TOKEN_EXPIRE_MINUTES, get_password_hash, get_current_user
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing import Optional
 import random
 
 class RegisterRequest(BaseModel):
@@ -13,6 +14,12 @@ class RegisterRequest(BaseModel):
     password: str
     rol: str
     nombre: str
+    cedula: Optional[str] = None
+    telefono: Optional[str] = None
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, description="Contraseña actual del usuario")
+    new_password: str = Field(..., min_length=6, description="Nueva contraseña (mínimo 6 caracteres)")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -83,8 +90,44 @@ async def register_user(
         raise HTTPException(status_code=400, detail="Username already registered")
         
     hashed_pwd = get_password_hash(request.password)
-    new_user = Persona(nombre=request.nombre, username=request.username, password_hash=hashed_pwd, rol=request.rol)
+    new_user = Persona(
+        nombre=request.nombre,
+        username=request.username,
+        password_hash=hashed_pwd,
+        rol=request.rol,
+        cedula=request.cedula,
+        telefono=request.telefono
+    )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
     return {"message": "User created successfully", "user_id": new_user.id}
+
+
+@router.post("/change-password")
+async def change_password(
+    request: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: Persona = Depends(get_current_user)
+):
+    if not current_user.password_hash or not verify_password(request.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña actual es incorrecta."
+        )
+
+    if len(request.new_password.strip()) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La nueva contraseña debe tener al menos 6 caracteres."
+        )
+
+    if request.current_password == request.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La nueva contraseña debe ser diferente a la contraseña actual."
+        )
+
+    current_user.password_hash = get_password_hash(request.new_password)
+    db.commit()
+    return {"message": "Contraseña actualizada exitosamente."}

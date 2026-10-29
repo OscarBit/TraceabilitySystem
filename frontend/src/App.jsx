@@ -5,6 +5,7 @@ import LoteViewer from './components/LoteViewer';
 import DashboardViewer from './components/DashboardViewer';
 import Login from './components/Login';
 import Register from './components/Register';
+import ChangePassword from './components/ChangePassword';
 import Navbar from './components/Navbar';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -47,6 +48,7 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/change-password" element={<ProtectedRoute><ChangePassword /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/recepcion" element={<ProtectedRoute><Recepcion /></ProtectedRoute>} />
           <Route path="/trazabilidad/:id" element={<ProtectedRoute><div className="w-full max-w-4xl"><StoneViewer /></div></ProtectedRoute>} />

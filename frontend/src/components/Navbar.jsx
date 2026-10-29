@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, UserCircle } from 'lucide-react';
+import { LogOut, UserCircle, KeyRound } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 
 export default function Navbar() {
@@ -39,11 +39,19 @@ export default function Navbar() {
               {user.rol === 'Administrador' && (
                 <button 
                   onClick={() => navigate('/register')}
-                  className="text-sm bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer mr-2"
+                  className="text-sm bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                 >
                   + Crear Usuario
                 </button>
               )}
+
+              <button 
+                onClick={() => navigate('/change-password')}
+                className="flex items-center gap-1.5 text-sm bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+              >
+                <KeyRound size={15} />
+                Cambiar Contraseña
+              </button>
 
               <button 
                 onClick={handleSwitchUser}

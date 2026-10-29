@@ -221,6 +221,7 @@ El sistema está diseñado para incorporar nuevos modelos de negocio (por ejempl
 - **Autenticación y Usuarios (`/auth`)**:
   - `POST /auth/token` - Autenticación con credenciales. Para rol `Administrador`, implementa flujo 2FA: si es el primer inicio retorna `403 (2FA_SETUP_REQUIRED)` con cabecera `X-Provisioning-Uri` (código QR); una vez configurado exige el parámetro `two_factor_code`.
   - `POST /auth/register` - Registro de nuevos usuarios y operadores con contraseña encriptada (restringido a `Administrador`).
+  - `POST /auth/change-password` - Actualización segura de contraseña para el usuario autenticado (valida contraseña actual con `bcrypt`, longitud mínima de 6 caracteres y diferencia respecto a la contraseña anterior).
 - **Dashboard y Analíticas (`/dashboard`)**:
   - `GET /dashboard/stats` - Retorna los agregados estadísticos nativos (piedras por estado, tallador, y pesos totales) con filtros opcionales de fecha.
 - **Lotes (`/lotes`)**:
