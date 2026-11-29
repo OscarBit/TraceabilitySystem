@@ -33,13 +33,13 @@ function App() {
       {/* Header */}
       <div className="text-center mb-12 print:hidden flex flex-col items-center">
         <img 
-          src="/mainLogoGreen.png" 
-          alt="Tracker System" 
+          src="/main-logo.svg" 
+          alt="Sistema de Trazabilidad" 
           onClick={() => navigate('/')}
           className="h-20 mb-4 cursor-pointer hover:opacity-80 transition object-contain"
         />
         <p className="text-xl text-gray-400 font-medium flex items-center justify-center gap-3">
-          <img src="/Logo.png" alt="Icon" className="h-6 w-6 object-contain" />
+          <img src="/logo.svg" alt="Icon" className="h-6 w-6 object-contain" />
           Sistema Premium de Trazabilidad de Inventario
         </p>
       </div>

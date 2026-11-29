@@ -19,7 +19,7 @@ echo "📁 Destino: $TARGET_DIR"
 
 # 1. Verificar contenedor backend
 if ! docker compose ps --services --filter "status=running" | grep -q "backend"; then
-    echo "❌ Error: El contenedor gemstone-backend no está en ejecución."
+    echo "❌ Error: El contenedor tracker-backend no está en ejecución."
     exit 1
 fi
 
@@ -28,7 +28,7 @@ mkdir -p "$TARGET_DIR"
 # 2. Hot backup de SQLite
 echo "⏳ 1/3 Generando snapshot consistente de SQLite..."
 docker compose exec -T backend python backup.py /app/data/temp_backup
-docker compose cp backend:/app/data/gemstone.db "$TARGET_DIR/gemstone.db"
+docker compose cp backend:/app/data/tracker.db "$TARGET_DIR/tracker.db"
 docker compose exec -T backend rm -rf /app/data/temp_backup
 echo "   ✅ Base de datos respaldada."
 
@@ -39,7 +39,7 @@ echo "   ✅ Fotografías respaldadas."
 
 # 4. Manifiesto
 echo "⏳ 3/3 Generando manifiesto de integridad..."
-DB_SHA256="$(sha256sum "$TARGET_DIR/gemstone.db" | awk '{print $1}')"
+DB_SHA256="$(sha256sum "$TARGET_DIR/tracker.db" | awk '{print $1}')"
 TOTAL_IMAGES="$(find "$TARGET_DIR/uploads" -type f | wc -l || echo 0)"
 
 cat <<EOF > "$TARGET_DIR/manifest.json"
@@ -47,7 +47,7 @@ cat <<EOF > "$TARGET_DIR/manifest.json"
   "timestamp": "$TIMESTAMP",
   "fecha_iso": "$(date -Iseconds)",
   "archivos": {
-    "base_de_datos": "gemstone.db",
+    "base_de_datos": "tracker.db",
     "sha256_db": "$DB_SHA256",
     "total_imagenes": $TOTAL_IMAGES
   }

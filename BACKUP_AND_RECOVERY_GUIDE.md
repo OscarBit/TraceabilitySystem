@@ -21,8 +21,8 @@ Esta guía detalla el funcionamiento, automatización y protocolos de recuperaci
 ## 1. Arquitectura de Persistencia y Respaldos en Caliente
 
 Tracker System opera sobre volúmenes persistentes gestionados por Docker:
-- **`gemstone-data`**: Aloja el archivo SQLite en `/app/data/gemstone.db`.
-- **`gemstone-uploads`**: Aloja todas las imágenes comprimidas en WebP en `/app/uploads/`.
+- **`tracker-data`**: Aloja el archivo SQLite en `/app/data/tracker.db`.
+- **`tracker-uploads`**: Aloja todas las imágenes comprimidas en WebP en `/app/uploads/`.
 
 ### ¿Por qué "en Caliente" (Hot Backup)?
 Hacer una copia ordinaria de un archivo SQLite mientras el servidor recibe solicitudes de talladores puede generar bases de datos corruptas (*torn pages*) si ocurre una escritura a mitad de la copia.
@@ -82,16 +82,16 @@ Para programar un respaldo diario automático a las 11:00 PM sin intervención m
 1. Abre **PowerShell como Administrador**.
 2. Ejecuta el siguiente comando (ajustando la ruta a tu proyecto si es necesario):
    ```powershell
-   $Action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument '-ExecutionPolicy Bypass -File "C:\Users\16osc\Documents\Work\Tracker System\App\scripts\backup.ps1" -Zip -RetentionCount 15'
+   $Action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument '-ExecutionPolicy Bypass -File "C:\Users\16osc\Documents\Work\DanDaDan\App\scripts\backup.ps1" -Zip -RetentionCount 15'
    $Trigger = New-ScheduledTaskTrigger -Daily -At 11:00PM
-   Register-ScheduledTask -TaskName "Tracker System_Daily_Backup" -Action $Action -Trigger $Trigger -Description "Respaldo diario en caliente de Tracker System"
+   Register-ScheduledTask -TaskName "Tracker_Daily_Backup" -Action $Action -Trigger $Trigger -Description "Respaldo diario en caliente de Tracker System"
    ```
 
 ### Cron Job en Linux
 En servidores Linux, edita la tabla de cron (`crontab -e`) y añade:
 ```bash
 # Ejecutar respaldo todos los días a las 2:00 AM:
-0 2 * * * /ruta/al/proyecto/scripts/backup.sh 30 >> /var/log/gemstone_backup.log 2>&1
+0 2 * * * /ruta/al/proyecto/scripts/backup.sh 30 >> /var/log/tracker_backup.log 2>&1
 ```
 
 ---
@@ -122,8 +122,8 @@ Selecciona el número del respaldo a restaurar (1-2) o 'q' para salir: 1
 ```
 
 #### Mecanismos de Seguridad del Script de Restauración:
-1. **Comprobación de Integridad:** Verifica que el respaldo contenga `gemstone.db` válido antes de tocar el contenedor.
-2. **Snapshot Preventivo Automático:** Justo antes de restaurar, toma una copia de seguridad del estado actual del contenedor en `/app/data/gemstone_pre_restore_<timestamp>.bak`.
+1. **Comprobación de Integridad:** Verifica que el respaldo contenga `tracker.db` válido antes de tocar el contenedor.
+2. **Snapshot Preventivo Automático:** Justo antes de restaurar, toma una copia de seguridad del estado actual del contenedor en `/app/data/tracker_pre_restore_<timestamp>.bak`.
 3. **Reconexión Limpia:** Reinicia automáticamente el backend para que SQLAlchemy libere conexiones previas y se adhiera a la base de datos restaurada.
 
 ---
@@ -158,7 +158,7 @@ El script de inicialización en frío `backend/reset_db.py` incluye tres salvagu
 
 3. **Copia de Respaldo de Emergencia Previa:**
    Incluso al ejecutarse con `--force`, el script extrae una copia automática en:
-   `/app/data/gemstone.db.pre_reset_<timestamp>.bak`
+   `/app/data/tracker.db.pre_reset_<timestamp>.bak`
 
 ### Recuperación ante una reinicialización no deseada
 Si por error alguien ejecutó `reset_db.py`, la base de datos original **NO se ha perdido**. Se encuentra resguardada como archivo `.bak` dentro del volumen persistente:
@@ -168,7 +168,7 @@ Si por error alguien ejecutó `reset_db.py`, la base de datos original **NO se h
 docker compose exec backend ls -l /app/data/
 
 # 2. Restaurar la copia previa:
-docker compose exec backend cp /app/data/gemstone.db.pre_reset_AAAAMMDD_HHMMSS.bak /app/data/gemstone.db
+docker compose exec backend cp /app/data/tracker.db.pre_reset_AAAAMMDD_HHMMSS.bak /app/data/tracker.db
 
 # 3. Reiniciar el backend:
 docker compose restart backend

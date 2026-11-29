@@ -1,7 +1,7 @@
 services:
   caddy:
     image: caddy:2-alpine
-    container_name: gemstone-caddy
+    container_name: tracker-caddy
     restart: always
     ports:
       - "80:80"
@@ -17,14 +17,14 @@ services:
     build: 
       context: ./backend
       dockerfile: Dockerfile
-    container_name: gemstone-backend
+    container_name: tracker-backend
     volumes:
-      - gemstone-data:/app/data
-      - gemstone-uploads:/app/uploads
+      - tracker-data:/app/data
+      - tracker-uploads:/app/uploads
     env_file:
       - .env
     environment:
-      - DATABASE_URL=sqlite:///./data/gemstone.db
+      - DATABASE_URL=sqlite:///./data/tracker.db
     restart: always
 
   frontend:
@@ -34,13 +34,13 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:-/api}
         VITE_APP_URL: ${VITE_APP_URL:-http://localhost:5173}
-    container_name: gemstone-frontend
+    container_name: tracker-frontend
     depends_on:
       - backend
     restart: always
 
 volumes:
-  gemstone-data:
-  gemstone-uploads:
+  tracker-data:
+  tracker-uploads:
   caddy_data:
   caddy_config:

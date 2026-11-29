@@ -1,16 +1,14 @@
-version: '3.8'
-
 # Production overrides
 # This file adds absolute bind mounts for persistent storage on the DigitalOcean server.
 
 volumes:
-  gemstone-data:
+  tracker-data:
     driver: local
     driver_opts:
       type: none
       o: bind
       device: /mnt/tracker-vol/data
-  gemstone-uploads:
+  tracker-uploads:
     driver: local
     driver_opts:
       type: none

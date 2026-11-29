@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # We will use sqlite for local development autonomy
-SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./gemstone.db")
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./tracker.db")
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}

@@ -10,7 +10,7 @@ def get_db_file_path() -> str:
     prefix = "sqlite:///"
     if SQLALCHEMY_DATABASE_URL.startswith(prefix):
         return SQLALCHEMY_DATABASE_URL[len(prefix):]
-    return "./data/gemstone.db"
+    return "./data/tracker.db"
 
 def hot_backup_sqlite(source_path: str, dest_path: str):
     """Realiza un respaldo atómico en caliente de SQLite usando la API nativa de backup."""
@@ -62,7 +62,7 @@ def main():
     os.makedirs(target_dir, exist_ok=True)
     
     src_db = get_db_file_path()
-    dest_db = os.path.join(target_dir, f"gemstone_{timestamp}.db")
+    dest_db = os.path.join(target_dir, f"tracker_{timestamp}.db")
     
     print(f"⏳ Ejecutando hot backup de SQLite ({src_db} -> {dest_db})...")
     hot_backup_sqlite(src_db, dest_db)

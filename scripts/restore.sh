@@ -36,15 +36,15 @@ echo "⏳ Descomprimiendo respaldo..."
 tar -xzf "$BACKUP_FILE" -C "$TEMP_DIR"
 
 BACKUP_SUBDIR="$(find "$TEMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-DB_FILE="$BACKUP_SUBDIR/gemstone.db"
+DB_FILE="$BACKUP_SUBDIR/tracker.db"
 
 if [ ! -f "$DB_FILE" ]; then
-    echo "❌ Error: No se encontró gemstone.db dentro del respaldo."
+    echo "❌ Error: No se encontró tracker.db dentro del respaldo."
     exit 1
 fi
 
 echo "⏳ Restaurando base de datos en backend..."
-docker compose cp "$DB_FILE" backend:/app/data/gemstone.db
+docker compose cp "$DB_FILE" backend:/app/data/tracker.db
 
 if [ -d "$BACKUP_SUBDIR/uploads" ]; then
     echo "⏳ Restaurando volumen de fotografías..."

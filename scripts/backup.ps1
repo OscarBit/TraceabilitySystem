@@ -37,7 +37,7 @@ Write-Host "📁 Destino: $BackupTargetDir" -ForegroundColor Gray
 try {
     $backendStatus = docker compose ps --format json backend | ConvertFrom-Json
     if (-not $backendStatus) {
-        Write-Host "❌ Error: El contenedor 'gemstone-backend' no está en ejecución." -ForegroundColor Red
+        Write-Host "❌ Error: El contenedor 'tracker-backend' no está en ejecución." -ForegroundColor Red
         Write-Host "   Inicia el sistema con 'docker compose up -d' antes de respaldar." -ForegroundColor Yellow
         exit 1
     }
@@ -60,13 +60,13 @@ try {
     Write-Host "   $hotBackupOutput" -ForegroundColor Gray
 
     # Extraer el archivo de base de datos generado
-    docker compose cp backend:/app/data/gemstone.db "$BackupTargetDir/gemstone.db"
+    docker compose cp backend:/app/data/tracker.db "$BackupTargetDir/tracker.db"
     
     # Limpiar archivo temporal en el contenedor
     docker compose exec -T backend rm -rf /app/data/temp_backup
     
-    $dbSize = (Get-Item "$BackupTargetDir/gemstone.db").Length / 1KB
-    Write-Host "   ✅ Base de datos respaldada: gemstone.db ($([math]::Round($dbSize, 1)) KB)" -ForegroundColor Green
+    $dbSize = (Get-Item "$BackupTargetDir/tracker.db").Length / 1KB
+    Write-Host "   ✅ Base de datos respaldada: tracker.db ($([math]::Round($dbSize, 1)) KB)" -ForegroundColor Green
 } catch {
     Write-Host "❌ Falló el respaldo de la base de datos: $_" -ForegroundColor Red
     exit 1
@@ -92,14 +92,14 @@ try {
 
 # 5. Generar archivo de manifiesto (metadata)
 Write-Host "`n⏳ 3/3 Generando manifiesto de integridad..." -ForegroundColor Yellow
-$dbHash = (Get-FileHash "$BackupTargetDir/gemstone.db" -Algorithm SHA256).Hash
+$dbHash = (Get-FileHash "$BackupTargetDir/tracker.db" -Algorithm SHA256).Hash
 
 $Manifest = @{
     Timestamp = $Timestamp
     FechaISO = (Get-Date).ToString("o")
     Archivos = @{
-        BaseDeDatos = "gemstone.db"
-        TamanoDBBytes = (Get-Item "$BackupTargetDir/gemstone.db").Length
+        BaseDeDatos = "tracker.db"
+        TamanoDBBytes = (Get-Item "$BackupTargetDir/tracker.db").Length
         SHA256_DB = $dbHash
         TotalImagenes = $imageCount
     }

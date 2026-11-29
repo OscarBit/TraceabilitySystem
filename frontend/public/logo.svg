@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#065f46" />
+      <stop offset="100%" stop-color="#042f2e" />
+    </linearGradient>
+    <linearGradient id="gemGrad" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bgGrad)" stroke="#10b981" stroke-width="2" stroke-opacity="0.4" />
+  <!-- Faceted Emerald / Diamond Icon (CC0 / MIT Public Domain Vector) -->
+  <polygon points="22,16 42,16 52,27 32,50 12,27" fill="url(#gemGrad)" fill-opacity="0.2" stroke="#34d399" stroke-width="2.5" stroke-linejoin="round" />
+  <polyline points="12,27 52,27" stroke="#34d399" stroke-width="2" stroke-linecap="round" />
+  <polyline points="22,16 26,27 32,50 38,27 42,16" stroke="#34d399" stroke-width="2" stroke-linejoin="round" />
+  <polyline points="26,27 32,16 38,27" stroke="#6ee7b7" stroke-width="1.8" stroke-linejoin="round" />
+</svg>
+

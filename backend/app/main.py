@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-app = FastAPI(title="Tracker System API", description="Sistema de Trazabilidad de Inventario")
+app = FastAPI(title="Tracker API", description="Sistema de Trazabilidad de Inventario")
 
 # Configurar CORS para permitir solicitudes del frontend (React)
 app.add_middleware(
@@ -71,4 +71,4 @@ async def upload_image(file: UploadFile = File(...)):
 
 @app.get("/")
 def read_root():
-    return {"message": "Tracker System API funcionando."}
+    return {"message": "Tracker API funcionando."}

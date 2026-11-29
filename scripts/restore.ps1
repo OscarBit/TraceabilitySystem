@@ -75,16 +75,16 @@ $tempRestoreDir = $null
 $SourceFolder = $BackupPath
 
 if ($BackupPath.EndsWith(".zip", [System.StringComparison]::OrdinalIgnoreCase)) {
-    $tempRestoreDir = Join-Path $env:TEMP "gemstone_restore_$(Get-Random)"
+    $tempRestoreDir = Join-Path $env:TEMP "tracker_restore_$(Get-Random)"
     New-Item -ItemType Directory -Path $tempRestoreDir | Out-Null
     Write-Host "⏳ Descomprimiendo archivo ZIP..." -ForegroundColor Yellow
     Expand-Archive -Path $BackupPath -DestinationPath $tempRestoreDir -Force
     $SourceFolder = $tempRestoreDir
 }
 
-$dbSource = Join-Path $SourceFolder "gemstone.db"
+$dbSource = Join-Path $SourceFolder "tracker.db"
 if (-not (Test-Path $dbSource)) {
-    Write-Host "❌ Error crítico: El respaldo no contiene el archivo 'gemstone.db'." -ForegroundColor Red
+    Write-Host "❌ Error crítico: El respaldo no contiene el archivo 'tracker.db'." -ForegroundColor Red
     if ($tempRestoreDir) { Remove-Item -Path $tempRestoreDir -Recurse -Force }
     exit 1
 }
@@ -107,14 +107,14 @@ try {
     $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
     docker compose exec -T backend python -c "
 import shutil, os
-if os.path.exists('./data/gemstone.db'):
-    shutil.copy2('./data/gemstone.db', './data/gemstone_pre_restore_$timestamp.bak')
-    print('Snapshot preventivo guardado en ./data/gemstone_pre_restore_$timestamp.bak')
+if os.path.exists('./data/tracker.db'):
+    shutil.copy2('./data/tracker.db', './data/tracker_pre_restore_$timestamp.bak')
+    print('Snapshot preventivo guardado en ./data/tracker_pre_restore_$timestamp.bak')
 "
 
     # 5. Restaurar base de datos
-    Write-Host "⏳ 2/3 Copiando gemstone.db al contenedor backend..." -ForegroundColor Yellow
-    docker compose cp "$dbSource" backend:/app/data/gemstone.db
+    Write-Host "⏳ 2/3 Copiando tracker.db al contenedor backend..." -ForegroundColor Yellow
+    docker compose cp "$dbSource" backend:/app/data/tracker.db
 
     # 6. Restaurar fotos si existen en el respaldo
     $uploadsSource = Join-Path $SourceFolder "uploads"

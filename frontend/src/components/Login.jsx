@@ -68,7 +68,7 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
       <div className="w-full max-w-md bg-card p-8 rounded-2xl border border-border shadow-2xl">
         <div className="flex flex-col items-center mb-8">
-          <img src="/mainLogoGreen.png" alt="Tracker System" className="h-16 mb-4 object-contain" />
+          <img src="/main-logo.svg" alt="Sistema de Trazabilidad" className="h-16 mb-4 object-contain" />
           <h2 className="text-2xl font-bold text-primary">Iniciar Sesión</h2>
         </div>
         

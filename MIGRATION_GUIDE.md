@@ -1,6 +1,6 @@
-# Tracker System Migration Guide
+# DanDaDan Migration Guide
 
-This guide details the steps required to update a production instance of Tracker System that is already running an older version of the codebase. It covers updating the backend, frontend, and safely executing Alembic schema migrations without disrupting existing data.
+This guide details the steps required to update a production instance of DanDaDan that is already running an older version of the codebase. It covers updating the backend, frontend, and safely executing Alembic schema migrations without disrupting existing data.
 
 ## Prerequisites
 Before starting, ensure that you have access to the server terminal where the `docker-compose.yml` file is located, and that you have backed up the database volume.

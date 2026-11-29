@@ -19,9 +19,9 @@ export default function Navbar() {
 
   return (
     <nav className="w-full bg-card border-b border-border shadow-md px-6 py-4 flex justify-between items-center fixed top-0 z-50 print:hidden">
-      <div className="flex items-center gap-4 cursor-pointer" onClick={() => navigate('/')}>
-        <img src="/Logo.png" alt="Tracker System Logo" className="h-8" />
-        <span className="text-xl font-bold text-emerald-500 tracking-wider">Tracker System</span>
+      <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigate('/')}>
+        <img src="/logo.svg" alt="Sistema de Trazabilidad Logo" className="h-9 w-9 object-contain" />
+        <span className="text-xl font-bold text-emerald-500 tracking-wider">Sistema de Trazabilidad</span>
       </div>
       
       <div className="flex items-center gap-6">
