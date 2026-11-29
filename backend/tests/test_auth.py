@@ -64,7 +64,7 @@ def test_login_admin_first_time(client, setup_users):
     assert response.status_code == 403
     assert response.json()["detail"] == "2FA_SETUP_REQUIRED"
     assert "x-provisioning-uri" in response.headers
-    assert "otpauth://totp/Tracker System:admin_auth" in response.headers["x-provisioning-uri"]
+    assert "otpauth://totp/Tracker%20System:admin_auth" in response.headers["x-provisioning-uri"]
 
 def test_login_admin_missing_code(client):
     """Admin login second time (without code) should return 403 2FA_REQUIRED."""
@@ -112,3 +112,39 @@ def test_login_admin_correct_code(client, test_db):
     data = response.json()
     assert "access_token" in data
     assert data["user"]["rol"] == "Administrador"
+
+
+def test_jwt_expired_token_rejected(client):
+    """Expired JWT should be rejected with 401."""
+    from datetime import timedelta
+    from app.auth import create_access_token
+
+    expired_token = create_access_token(
+        data={"sub": "admin_auth", "rol": "Administrador"},
+        expires_delta=timedelta(seconds=-10),
+    )
+    response = client.get("/procesos/", headers={"Authorization": f"Bearer {expired_token}"})
+    assert response.status_code == 401
+
+
+def test_jwt_tampered_signature_rejected(client):
+    """JWT with invalid signature should be rejected with 401."""
+    import jwt
+    from datetime import datetime, timedelta, timezone
+
+    bad_token = jwt.encode(
+        {"sub": "admin_auth", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        "wrong-secret-key-at-least-32-bytes!",
+        algorithm="HS256",
+    )
+    response = client.get("/procesos/", headers={"Authorization": f"Bearer {bad_token}"})
+    assert response.status_code == 401
+
+
+def test_jwt_missing_sub_rejected(client):
+    """JWT missing required 'sub' claim should be rejected with 401."""
+    from app.auth import create_access_token
+
+    token_no_sub = create_access_token(data={"rol": "Administrador"})
+    response = client.get("/procesos/", headers={"Authorization": f"Bearer {token_no_sub}"})
+    assert response.status_code == 401
