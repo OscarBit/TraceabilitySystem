@@ -4,7 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security & Quality (Nov 2026)
+- **Migración `python-jose` → `PyJWT>=2.10.0`**: Eliminadas 3 vulnerabilidades abiertas (`PYSEC-2026-4298`, `PYSEC-2026-1325`) en `backend/requirements.txt` y `backend/Dockerfile`, logrando **0 CVEs** en `pip-audit`.
+- **Hardening JWT (`backend/app/auth.py`)**: Validación estricta de claims requeridos (`exp`, `sub`), reemplazo de `datetime.utcnow()` por `datetime.now(timezone.utc)`, y validación *fail-fast* de `JWT_SECRET_KEY` cuando `ENVIRONMENT=production`.
+- **Auditoría Frontend (`npm audit`)**: Resueltas 3 vulnerabilidades de severidad alta (`source-map-js`, `undici`, `vite`) dejando **0 vulnerabilidades**.
+- **Refactorización Pydantic V2 (`backend/app/schemas/base.py`)**: Migrados 6 esquemas de `class Config:` a `model_config = ConfigDict(from_attributes=True)`.
+- **Cobertura de Pruebas (TDD)**:
+  - Backend (`pytest`): 22/22 tests pasando (incluyendo 3 nuevos tests negativos de JWT en `test_auth.py`).
+  - Frontend (`vitest`): 17/17 tests pasando en 6 suites (`App`, `api`, `useAuthStore`, `Login`, `Recepcion`, `StoneViewer`).
+- **Metodología y Context Engineering (`AGENTS.md`, `MEMORY.md`)**: Adoptado enfoque XP (TDD), Spec-Driven Development, Design by Contract y Pre-Task Security Gates.
+
 ### Added
+- **Rebranding a Sistema de Trazabilidad / Tracker System**:
+  - Reemplazo de logotipos propietarios (`Logo.png`, `mainLogoGreen.png`) por gráficos vectoriales libres (`/logo.svg`, `/main-logo.svg`, `/favicon.svg`).
+  - Estandarización de contenedores y volúmenes a `tracker-caddy`, `tracker-backend`, `tracker-frontend`, `tracker-data`, `tracker-uploads` y base de datos `tracker.db`.
+  - Actualización de `title="Tracker API"`, `issuer_name="Tracker System"` en TOTP 2FA y prefijo de lotes/piedras a `TRZ-`.
 - **Cambio de Contraseña en el Navegador (`/change-password` y `POST /auth/change-password`)**:
   - Endpoint autenticado `POST /auth/change-password` con verificación criptográfica `bcrypt` de la contraseña actual, validación de longitud mínima (6 caracteres) y bloqueo de reutilización de la misma clave.
   - Componente [`ChangePassword.jsx`](frontend/src/components/ChangePassword.jsx) integrado con ruta protegida `/change-password` y acceso directo desde [`Navbar.jsx`](frontend/src/components/Navbar.jsx).

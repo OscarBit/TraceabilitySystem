@@ -1,4 +1,4 @@
-# Tracker System Coding Rules
+# DanDaDan Coding Rules
 
 These rules dictate the required syntax, libraries, and design patterns for this project.
 
@@ -14,7 +14,7 @@ These rules dictate the required syntax, libraries, and design patterns for this
 - **Framework**: Use **FastAPI** with Python 3.12+.
 - **Validation**: Use **Pydantic V2**. Do not use deprecated `class Config:` (use `model_config = ConfigDict(...)` instead).
 - **Database**: Use **SQLAlchemy 2.0** style syntax. The current database is SQLite, but code must remain compatible with PostgreSQL for future migration.
-- **Authentication**: Use `passlib[bcrypt]` for password hashing and `python-jose` for JWT generation. 
+- **Authentication**: Use `passlib[bcrypt]` for password hashing and `PyJWT` for JWT generation. 
 - **Testing**: Use **Pytest**. When adding new tests, utilize the centralized fixtures in `backend/tests/conftest.py` rather than setting up duplicate database engines.
 - **Image Processing**: All image uploads must be processed via `Pillow` and saved exclusively as `.webp` files.
 

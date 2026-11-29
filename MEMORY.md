@@ -24,7 +24,8 @@ The project is a fully functional MVP with containerized deployment.
   - **Documentation & Testing**: Full API documentation, ACID transaction details, and 19 passing backend pytest tests + frontend Vitest tests.
 
 ## 🎯 Active Goals & Next Steps
+- **Methodology & Security Upgrade (Nov 2026)**: Adopted XP (TDD), Spec-Driven Development, Design by Contract, Context Engineering, and Pre-Task Security Gates (`pip-audit` + `pytest`, `npm audit` + `vitest`, Docker/OWASP/CIS hardening).
 - Implement lot bulk reception by weight (granel / peso total en ct sin conteo previo de piedras).
 - Add processes for spherical roughing (esferas), polishing, and drilling for jewelry fabrication.
 - Expand the frontend Vitest suite to cover the Lote creation and Stone processing views.
-- Continuously protect persistent volumes (`gemstone-data` and `gemstone-uploads`).
+- Continuously protect persistent volumes (`tracker-data` and `tracker-uploads`).

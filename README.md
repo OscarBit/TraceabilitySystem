@@ -8,15 +8,15 @@ Tracker System es una aplicación web moderna diseñada para la gestión y traza
 - **Trazabilidad Individual Inmutable:** Seguimiento detallado del historial de cada piedra (Ingreso, Desbaste, Tallado, Entregado). El peso de la piedra no puede aumentar artificialmente entre etapas.
 - **Deep Linking y Navegación Dinámica:** Utilización de React Router para compartir e incrustar enlaces directos a piedras (`/trazabilidad/:id`) y lotes (`/lotes/:id`).
 - **Autenticación Segura (JWT):** Acceso restringido por roles mediante tokens JWT (JSON Web Tokens) con cifrado `bcrypt` para proteger la inyección de estados.
-- **Generación Automática de Códigos QR (Navegación Directa):** Creación de códigos QR escaneables con el móvil que resuelven directamente a la URL de la piedra o el lote (ej. `http://localhost:5173/trazabilidad/GSX-1`), y que están protegidos estrictamente por autenticación.
+- **Generación Automática de Códigos QR (Navegación Directa):** Creación de códigos QR escaneables con el móvil que resuelven directamente a la URL de la piedra o el lote (ej. `http://localhost:5173/trazabilidad/TRZ-2026-001-001`), y que están protegidos estrictamente por autenticación.
 - **Optimización de Evidencias:** Compresión y conversión al vuelo de imágenes al formato **WebP** usando Pillow, optimizando almacenamiento y tiempos de carga.
 - **Dashboard Estadístico:** Analíticas en tiempo real que permiten supervisar la operación agrupada mediante consultas SQL agregadas para máximo rendimiento.
 
 ## 🛠️ Stack Tecnológico
 
 - **Frontend:** React 19, Vite, Tailwind CSS (v4), Zustand, React Router DOM.
-- **Backend:** Python 3, FastAPI, SQLAlchemy, Pillow, Passlib/Bcrypt, python-jose (JWT).
-- **Base de Datos:** SQLite (`gemstone.db`) integrado (100% migratorio a PostgreSQL/MySQL).
+- **Backend:** Python 3, FastAPI, SQLAlchemy, Pillow, Passlib/Bcrypt, PyJWT (JWT).
+- **Base de Datos:** SQLite (`tracker.db`) integrado (100% migratorio a PostgreSQL/MySQL).
 - **Pruebas:** Pytest y TestClient para cobertura unitaria.
 
 ## 📂 Estructura del Proyecto
@@ -140,8 +140,8 @@ CADDY_DOMAIN=:80
 
 ### Volúmenes Persistentes
 Toda la información reside en dos volúmenes nombrados gestionados por Docker:
-- `gemstone-data`: Contiene el archivo SQLite `/app/data/gemstone.db`.
-- `gemstone-uploads`: Contiene todas las imágenes comprimidas en WebP en `/app/uploads/`.
+- `tracker-data`: Contiene el archivo SQLite `/app/data/tracker.db`.
+- `tracker-uploads`: Contiene todas las imágenes comprimidas en WebP en `/app/uploads/`.
 
 Estos volúmenes sobreviven intactos a:
 - Reinicios del contenedor (`docker compose restart`).
@@ -204,7 +204,7 @@ Permite recuperar el sistema a un punto previo con creación automática de snap
 El sistema está diseñado para incorporar nuevos modelos de negocio (por ejemplo: recepción de lotes a granel por peso en quilates, desbaste de esferas, brillado y perforación) sin perder datos existentes.
 
 ### Flujo de Modificación Segura:
-1. **Respaldar:** Tomar una copia de seguridad rápida de `gemstone.db`.
+1. **Respaldar:** Tomar una copia de seguridad rápida de `tracker.db`.
 2. **Actualizar Modelos:** Modificar o agregar campos en `backend/app/models.py` (usando `nullable=True` o valores por defecto para columnas nuevas, o creando nuevas tablas).
 3. **Generar Migración:**
    ```bash
@@ -277,7 +277,7 @@ Caddy se encargará automáticamente de obtener un certificado SSL válido y tu 
   - Cada piedra y lote posee un `qr_token` único generado criptográficamente mediante HMAC-SHA256 al momento de su creación.
   - Los códigos QR impresos codifican la URL física con dicho token: `https://.../piedra/{id}?token={qr_token}`.
   - Los usuarios con rol `Operador` son obligados por el backend a validar este token para consultar el historial o cambiar el estado de la piedra.
-  - Esto impide que cualquier usuario o dispositivo ajeno pueda adivinar o asumir IDs secuenciales (ej. saber que existe `GSX-001-0001` y generar un QR arbitrario para `GSX-003-0001`). Sin el token criptográfico original impreso en el taller, el acceso es denegado con `403 Forbidden`.
+  - Esto impide que cualquier usuario o dispositivo ajeno pueda adivinar o asumir IDs secuenciales (ej. saber que existe `TRZ-001-0001` y generar un QR arbitrario para `TRZ-003-0001`). Sin el token criptográfico original impreso en el taller, el acceso es denegado con `403 Forbidden`.
   - El rol `Administrador` conserva acceso administrativo global sin restricciones de token desde su panel de control.
 - **Doble Factor (TOTP 2FA)**: Al iniciar sesión en el frontend, el backend exigirá un código de seguridad de 6 dígitos al rol `Administrador`. La primera vez se mostrará un **Código QR** para vincular aplicaciones como Google Authenticator o Authy.
 - **Roles y Privilegios (RBAC)**: Solo los usuarios con rol `Administrador` tienen permitido visualizar el Dashboard de métricas generales y registrar a otros miembros del equipo (`/register`). Las cuentas de los talladores (`Operador`) tienen un acceso enfocado únicamente en la trazabilidad.
