@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from datetime import datetime
 from app.models import RolPersona, EstadoPiedra
@@ -16,8 +16,7 @@ class PersonaCreate(PersonaBase):
 
 class PersonaResponse(PersonaBase):
     id: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Proceso
 class ProcesoBase(BaseModel):
@@ -29,8 +28,7 @@ class ProcesoCreate(ProcesoBase):
 
 class ProcesoResponse(ProcesoBase):
     id: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Ubicacion (Áreas de custodia)
 class UbicacionBase(BaseModel):
@@ -41,8 +39,7 @@ class UbicacionCreate(UbicacionBase):
 
 class UbicacionResponse(UbicacionBase):
     id: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Lote
 class LoteCreate(BaseModel):
@@ -68,8 +65,7 @@ class PiedraListDetailResponse(BaseModel):
     plan_corte: Optional[str] = None
     proceso_id: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class LoteDetailResponse(BaseModel):
     id: str
@@ -83,8 +79,7 @@ class LoteDetailResponse(BaseModel):
     motivo_anulacion: Optional[str] = None
     piedras: List[PiedraListDetailResponse]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # Piedra
 class PiedraEstadoUpdate(BaseModel):
@@ -125,5 +120,4 @@ class HistorialEstadoResponse(BaseModel):
     fecha_actualizacion: datetime
     ubicacion: Optional[UbicacionResponse] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
