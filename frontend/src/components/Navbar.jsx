@@ -37,12 +37,20 @@ export default function Navbar() {
             
             <div className="flex items-center gap-3">
               {user.rol === 'Administrador' && (
-                <button 
-                  onClick={() => navigate('/register')}
-                  className="text-sm bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer"
-                >
-                  + Crear Usuario
-                </button>
+                <>
+                  <button
+                    onClick={() => navigate('/admin')}
+                    className="text-sm bg-amber-600/20 text-amber-400 hover:bg-amber-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                  >
+                    Panel Admin
+                  </button>
+                  <button 
+                    onClick={() => navigate('/register')}
+                    className="text-sm bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                  >
+                    + Crear Usuario
+                  </button>
+                </>
               )}
 
               <button 

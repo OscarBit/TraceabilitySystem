@@ -80,14 +80,24 @@ export default function LoteViewer() {
             <>Detalle del Lote: <span className="text-blue-400">{loteId}</span></>
           )}
         </h2>
-        {isAdmin && lote && lote.is_active !== 0 && !errorMsg && (
-          <button 
-            onClick={() => setShowAnularModal(true)}
-            className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
-          >
-            Anular Lote
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {lote && lote.orden_trabajo_id && (
+            <button
+              onClick={() => navigate(`/ordenes/${lote.orden_trabajo_id}`)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+            >
+              Orden de Trabajo ({lote.orden_trabajo_id})
+            </button>
+          )}
+          {isAdmin && lote && lote.is_active !== 0 && !errorMsg && (
+            <button 
+              onClick={() => setShowAnularModal(true)}
+              className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+            >
+              Anular Lote
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMsg ? (
@@ -105,7 +115,11 @@ export default function LoteViewer() {
           )}
 
           {/* Resumen del Lote */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
+            <div>
+              <p className="text-xs text-gray-400 uppercase tracking-wider">Material / Calidad</p>
+              <p className="text-lg font-bold text-emerald-400">{lote.tipo_piedra || 'Esmeralda'} · {(lote.calidad || 'Fina').replace('_', ' ')}</p>
+            </div>
             <div>
               <p className="text-xs text-gray-400 uppercase tracking-wider">Cant. Piedras</p>
               <p className="text-lg font-bold text-white">{lote.cantidad_piedras}</p>
@@ -115,8 +129,10 @@ export default function LoteViewer() {
               <p className="text-lg font-bold text-white">{lote.peso_total_ct}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Cliente ID</p>
-              <p className="text-lg font-bold text-white">{lote.cliente_id}</p>
+              <p className="text-xs text-gray-400 uppercase tracking-wider">Portador Autorizado</p>
+              <p className="text-sm font-bold text-amber-300">
+                {lote.portador_nombre ? `${lote.portador_nombre} (CC: ${lote.portador_cedula || 'S/C'})` : `Cliente #${lote.cliente_id}`}
+              </p>
             </div>
             <div>
               <p className="text-xs text-gray-400 uppercase tracking-wider">Fecha Registro</p>
@@ -124,8 +140,25 @@ export default function LoteViewer() {
             </div>
           </div>
 
-          {/* Tabla de Piedras */}
-          <div className="overflow-x-auto border border-gray-700 rounded-xl mt-4">
+          {lote.calidad && lote.calidad !== 'Fina' ? (
+            <div className="p-6 bg-blue-900/20 border border-blue-500/40 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-blue-300">Lote Comercial a Granel ({lote.calidad.replace('_', ' ')})</h3>
+                <p className="text-sm text-gray-300 mt-1">
+                  Estado actual: <strong className="text-white">{lote.estado_granel || 'Recibido'}</strong>. Este lote no tiene seguimiento individual por fases; su entrega, desglose opcional y reporte contable se gestionan directamente en la Orden de Trabajo.
+                </p>
+              </div>
+              {lote.orden_trabajo_id && (
+                <button
+                  onClick={() => navigate(`/ordenes/${lote.orden_trabajo_id}`)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-lg shrink-0 cursor-pointer"
+                >
+                  Gestionar en {lote.orden_trabajo_id}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-gray-700 rounded-xl mt-4">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-800/80 text-gray-300 text-sm border-b border-gray-700">
@@ -171,6 +204,7 @@ export default function LoteViewer() {
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
 

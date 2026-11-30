@@ -103,7 +103,7 @@ def test_anular_lote(client, auth_headers_admin, auth_headers_operador):
     resp_ok = client.post(f"/lotes/{lote_id}/anular", json={"nota": "Error de digitacion"}, headers=auth_headers_admin)
     assert resp_ok.status_code == 200
     
-    resp_get = client.get(f"/lotes/{lote_id}")
+    resp_get = client.get(f"/lotes/{lote_id}", headers=auth_headers_admin)
     assert resp_get.json()["is_active"] == 0
     assert resp_get.json()["motivo_anulacion"] == "Error de digitacion"
 

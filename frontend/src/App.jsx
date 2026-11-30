@@ -3,6 +3,9 @@ import { Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import StoneViewer from './components/StoneViewer';
 import LoteViewer from './components/LoteViewer';
 import DashboardViewer from './components/DashboardViewer';
+import OrdenTrabajoList from './components/OrdenTrabajoList';
+import OrdenTrabajoViewer from './components/OrdenTrabajoViewer';
+import AdminPanel from './components/AdminPanel';
 import Login from './components/Login';
 import Register from './components/Register';
 import ChangePassword from './components/ChangePassword';
@@ -53,6 +56,9 @@ function App() {
           <Route path="/recepcion" element={<ProtectedRoute><Recepcion /></ProtectedRoute>} />
           <Route path="/trazabilidad/:id" element={<ProtectedRoute><div className="w-full max-w-4xl"><StoneViewer /></div></ProtectedRoute>} />
           <Route path="/lotes/:id" element={<ProtectedRoute><div className="w-full max-w-6xl"><LoteViewer /></div></ProtectedRoute>} />
+          <Route path="/ordenes" element={<ProtectedRoute><div className="w-full max-w-6xl"><OrdenTrabajoList /></div></ProtectedRoute>} />
+          <Route path="/ordenes/:id" element={<ProtectedRoute><div className="w-full max-w-6xl"><OrdenTrabajoViewer /></div></ProtectedRoute>} />
+          <Route path="/admin" element={<ProtectedRoute><div className="w-full max-w-6xl"><AdminPanel /></div></ProtectedRoute>} />
           <Route path="/dashboard" element={<ProtectedRoute><div className="w-full"><DashboardViewer /></div></ProtectedRoute>} />
         </Routes>
       </ErrorBoundary>

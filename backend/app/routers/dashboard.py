@@ -4,7 +4,7 @@ from sqlalchemy import func
 from typing import Optional
 from collections import defaultdict
 from app.database import get_db
-from app.models import Piedra, Persona, EstadoPiedra, HistorialEstadoPiedra
+from app.models import Piedra, Persona, EstadoPiedra, HistorialEstadoPiedra, Lote, OrdenTrabajo, EstadoOrdenTrabajo, CalidadLote
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -105,10 +105,31 @@ def get_dashboard_stats(
     arr_por_tallador.sort(key=lambda x: x["value"], reverse=True)
     arr_por_forma.sort(key=lambda x: x["value"], reverse=True)
     
+    # --- Aggregation 5: Órdenes de Trabajo y Lotes (Fina vs Comercial) ---
+    lotes_activos = db.query(Lote).filter(Lote.is_active == 1).all()
+    ordenes_all = db.query(OrdenTrabajo).all()
+    lotes_por_calidad = {c.value: 0 for c in CalidadLote}
+    for l in lotes_activos:
+        c_val = l.calidad.value if hasattr(l.calidad, "value") else str(l.calidad)
+        lotes_por_calidad[c_val] = lotes_por_calidad.get(c_val, 0) + 1
+
+    ordenes_abiertas = sum(1 for o in ordenes_all if o.estado == EstadoOrdenTrabajo.Abierta)
+    ordenes_entregadas = sum(1 for o in ordenes_all if o.estado == EstadoOrdenTrabajo.Entregada)
+    quilates_recibidos_total = round(sum(o.quilates_recibidos or 0.0 for o in ordenes_all if o.estado != EstadoOrdenTrabajo.Anulada), 2)
+    quilates_entregados_total = round(sum(o.quilates_entregados or 0.0 for o in ordenes_all if o.estado == EstadoOrdenTrabajo.Entregada), 2)
+
     return {
         "total_piedras": total_piedras,
         "total_quilates": round(total_quilates, 2),
         "piedras_por_estado": arr_por_estado,
         "piedras_por_tallador": arr_por_tallador,
-        "piedras_por_forma": arr_por_forma
+        "piedras_por_forma": arr_por_forma,
+        "resumen_ordenes": {
+            "total_ordenes": len(ordenes_all),
+            "abiertas": ordenes_abiertas,
+            "entregadas": ordenes_entregadas,
+            "quilates_recibidos": quilates_recibidos_total,
+            "quilates_entregados": quilates_entregados_total,
+            "lotes_por_calidad": [{"name": k, "value": v} for k, v in lotes_por_calidad.items()],
+        },
     }

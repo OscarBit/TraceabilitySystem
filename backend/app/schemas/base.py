@@ -1,18 +1,30 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Optional
 from datetime import datetime
-from app.models import RolPersona, EstadoPiedra
+from app.models import RolPersona, EstadoPiedra, CalidadLote, EstadoOrdenTrabajo
 
 # Persona
 class PersonaBase(BaseModel):
     nombre: str
     rol: RolPersona
     email: Optional[str] = None
+    tipo_documento: Optional[str] = None
     cedula: Optional[str] = None
     telefono: Optional[str] = None
 
 class PersonaCreate(PersonaBase):
-    pass
+    @model_validator(mode="after")
+    def validate_portador_cedula(self) -> "PersonaCreate":
+        if self.rol == RolPersona.Portador and (not self.cedula or not self.cedula.strip()):
+            raise ValueError("La cédula (CC) es obligatoria para el rol Portador (Responsable de Entrega/Retiro).")
+        return self
+
+class PersonaUpdate(BaseModel):
+    nombre: Optional[str] = None
+    email: Optional[str] = None
+    tipo_documento: Optional[str] = None
+    cedula: Optional[str] = None
+    telefono: Optional[str] = None
 
 class PersonaResponse(PersonaBase):
     id: int
@@ -43,10 +55,22 @@ class UbicacionResponse(UbicacionBase):
 
 # Lote
 class LoteCreate(BaseModel):
+    orden_trabajo_id: Optional[str] = None
     cliente_id: int
-    cantidad_piedras: int
-    peso_total_ct: float
+    cantidad_piedras: int = Field(..., ge=1)
+    peso_total_ct: float = Field(..., gt=0)
     responsable_id: int
+    portador_id: Optional[int] = None
+    tipo_piedra: str = "Esmeralda"
+    calidad: CalidadLote = CalidadLote.Fina
+    rucom: Optional[str] = None
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    notas_recepcion: Optional[str] = None
+
+class LoteUpdate(BaseModel):
+    tipo_piedra: Optional[str] = None
+    calidad: Optional[CalidadLote] = None
+    portador_id: Optional[int] = None
 
 class PiedraQRResponse(BaseModel):
     id: str
@@ -54,7 +78,10 @@ class PiedraQRResponse(BaseModel):
 
 class LoteResponse(BaseModel):
     id: str
-    qr_token: str
+    qr_token: Optional[str] = None
+    tipo_piedra: str
+    calidad: CalidadLote
+    orden_trabajo_id: str
     piedras_generadas: List[PiedraQRResponse]
 
 class PiedraListDetailResponse(BaseModel):
@@ -69,14 +96,21 @@ class PiedraListDetailResponse(BaseModel):
 
 class LoteDetailResponse(BaseModel):
     id: str
-    cliente_id: int
+    cliente_id: Optional[int] = None
     cantidad_piedras: int
     peso_total_ct: float
-    responsable_id: int
+    tipo_piedra: str
+    calidad: CalidadLote
+    estado_granel: str
+    responsable_id: Optional[int] = None
+    portador_id: Optional[int] = None
+    portador_nombre: Optional[str] = None
+    portador_cedula: Optional[str] = None
     fecha_registro: datetime
     qr_token: Optional[str] = None
     is_active: int = 1
     motivo_anulacion: Optional[str] = None
+    orden_trabajo_id: Optional[str] = None
     piedras: List[PiedraListDetailResponse]
 
     model_config = ConfigDict(from_attributes=True)
@@ -118,6 +152,139 @@ class HistorialEstadoResponse(BaseModel):
     foto_url: Optional[str]
     notas: Optional[str]
     fecha_actualizacion: datetime
-    ubicacion: Optional[UbicacionResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+# Orden de Trabajo
+class OrdenTrabajoCerrar(BaseModel):
+    responsable_entrega_id: Optional[int] = None
+    identidad_verificada: bool = True
+    rucom: Optional[str] = None
+    quilates_entregados: float = Field(..., ge=0)
+    piedras_entregadas: int = Field(..., ge=0)
+
+    piedras_aceite_resina_no_endurecida: Optional[int] = Field(default=None, ge=0)
+    quilates_aceite_resina_no_endurecida: Optional[float] = Field(default=None, ge=0)
+    piedras_resina_endurecida: Optional[int] = Field(default=None, ge=0)
+    quilates_resina_endurecida: Optional[float] = Field(default=None, ge=0)
+    piedras_sin_especificar: Optional[int] = Field(default=None, ge=0)
+    quilates_sin_especificar: Optional[float] = Field(default=None, ge=0)
+    piedras_sin_tratamiento: Optional[int] = Field(default=None, ge=0)
+    quilates_sin_tratamiento: Optional[float] = Field(default=None, ge=0)
+
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    fecha_facturacion: Optional[datetime] = None
+    nota_proceso: Optional[str] = None
+    nota_figuras: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_breakdown(self) -> "OrdenTrabajoCerrar":
+        categories = [
+            ("Aceite/Resina no endurecida", self.piedras_aceite_resina_no_endurecida, self.quilates_aceite_resina_no_endurecida),
+            ("Resina endurecida", self.piedras_resina_endurecida, self.quilates_resina_endurecida),
+            ("Sin Especificar", self.piedras_sin_especificar, self.quilates_sin_especificar),
+            ("Sin Tratamiento", self.piedras_sin_tratamiento, self.quilates_sin_tratamiento),
+        ]
+        total_piedras_cat = 0
+        total_quilates_cat = 0.0
+        for label, p, q in categories:
+            if p is not None and q is not None:
+                if (p > 0 and q <= 0) or (q > 0 and p <= 0):
+                    raise ValueError(f"Inconsistencia en categoría '{label}': piedras y quilates deben ser ambos > 0 o ambos 0.")
+            if p is not None:
+                total_piedras_cat += p
+            if q is not None:
+                total_quilates_cat += q
+
+        if total_piedras_cat > self.piedras_entregadas:
+            raise ValueError(
+                f"La suma de piedras del desglose ({total_piedras_cat}) supera las piedras entregadas ({self.piedras_entregadas})."
+            )
+        if round(total_quilates_cat, 4) > round(self.quilates_entregados, 4):
+            raise ValueError(
+                f"La suma de quilates del desglose ({round(total_quilates_cat, 4)} ct) supera los quilates entregados ({self.quilates_entregados} ct)."
+            )
+        return self
+
+class OrdenTrabajoFacturacionUpdate(BaseModel):
+    rucom: Optional[str] = None
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    fecha_facturacion: Optional[datetime] = None
+    nota_proceso: Optional[str] = None
+    nota_figuras: Optional[str] = None
+
+class OrdenTrabajoCreate(BaseModel):
+    cliente_id: int
+    responsable_recepcion_id: int
+    portador_id: Optional[int] = None
+    rucom: Optional[str] = None
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    notas_recepcion: Optional[str] = None
+
+class OrdenTrabajoAdminUpdate(BaseModel):
+    cliente_id: Optional[int] = None
+    responsable_recepcion_id: Optional[int] = None
+    responsable_entrega_id: Optional[int] = None
+    rucom: Optional[str] = None
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    fecha_facturacion: Optional[datetime] = None
+    notas_recepcion: Optional[str] = None
+    nota_proceso: Optional[str] = None
+    nota_figuras: Optional[str] = None
+
+class OrdenLoteSummary(BaseModel):
+    id: str
+    tipo_piedra: str
+    calidad: CalidadLote
+    cantidad_piedras: int
+    peso_total_ct: float
+    estado_granel: str
+    is_active: int
+    portador_id: Optional[int] = None
+    portador_nombre: Optional[str] = None
+    portador_cedula: Optional[str] = None
+
+class OrdenTrabajoResponse(BaseModel):
+    id: str
+    lote_id: Optional[str] = None
+    lotes: List[OrdenLoteSummary] = []
+    cliente_id: Optional[int] = None
+    responsable_recepcion_id: Optional[int] = None
+    estado: EstadoOrdenTrabajo
+    rucom: Optional[str] = None
+    responsable_entrega_id: Optional[int] = None
+    quilates_recibidos: float
+    piedras_recibidas: int
+    quilates_entregados: Optional[float] = None
+    piedras_entregadas: Optional[int] = None
+
+    piedras_aceite_resina_no_endurecida: Optional[int] = None
+    quilates_aceite_resina_no_endurecida: Optional[float] = None
+    piedras_resina_endurecida: Optional[int] = None
+    quilates_resina_endurecida: Optional[float] = None
+    piedras_sin_especificar: Optional[int] = None
+    quilates_sin_especificar: Optional[float] = None
+    piedras_sin_tratamiento: Optional[int] = None
+    quilates_sin_tratamiento: Optional[float] = None
+
+    valor_por_quilate: Optional[float] = None
+    total_facturar: Optional[float] = None
+    fecha_recepcion: datetime
+    fecha_entrega: Optional[datetime] = None
+    fecha_facturacion: Optional[datetime] = None
+    notas_recepcion: Optional[str] = None
+    nota_proceso: Optional[str] = None
+    nota_figuras: Optional[str] = None
+
+    # Datos enriquecidos para el reporte contable
+    tipo_piedra: Optional[str] = None
+    calidad: Optional[CalidadLote] = None
+    cliente_nombre: Optional[str] = None
+    cliente_tipo_documento: Optional[str] = None
+    cliente_cedula: Optional[str] = None
+    cliente_email: Optional[str] = None
+    responsable_recepcion_nombre: Optional[str] = None
+    responsable_entrega_nombre: Optional[str] = None
+    responsable_entrega_cedula: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

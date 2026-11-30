@@ -6,6 +6,10 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
   const [actors, setActors] = useState([]);
   const [isCreating, setIsCreating] = useState(false);
   const [newActorName, setNewActorName] = useState('');
+  const [newTipoDoc, setNewTipoDoc] = useState(role === 'Cliente' ? 'NIT' : 'CC');
+  const [newCedula, setNewCedula] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newTelefono, setNewTelefono] = useState('');
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState(false);
 
@@ -41,11 +45,22 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
 
   const handleCreate = async () => {
     if (!newActorName.trim()) return;
+    if (role === 'Portador' && !newCedula.trim()) {
+      alert('La Cédula (CC) es obligatoria para el Responsable de Entrega / Retiro');
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetchAuth('/personas/', {
         method: 'POST',
-        body: JSON.stringify({ nombre: newActorName.trim(), rol: role })
+        body: JSON.stringify({
+          nombre: newActorName.trim(),
+          rol: role,
+          tipo_documento: role === 'Portador' ? 'CC' : (newTipoDoc || null),
+          cedula: newCedula.trim() || null,
+          email: newEmail.trim() || null,
+          telefono: newTelefono.trim() || null,
+        })
       });
       if (res.ok) {
         const newActor = await res.json();
@@ -53,12 +68,16 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
         onSelect(newActor.id.toString());
         setIsCreating(false);
         setNewActorName('');
+        setNewCedula('');
+        setNewEmail('');
+        setNewTelefono('');
         
         // Show success briefly
         setSuccessMsg(true);
         setTimeout(() => setSuccessMsg(false), 2000);
       } else {
-        alert("Error al crear " + label);
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || "Error al crear " + label);
       }
     } catch (error) {
       console.error("Error creating actor", error);
@@ -88,7 +107,9 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
       >
         <option value="" disabled>Seleccione {label}</option>
         {actors.map(actor => (
-          <option key={actor.id} value={actor.id}>{actor.nombre}</option>
+          <option key={actor.id} value={actor.id}>
+            {actor.nombre}{actor.cedula ? ` (CC/NIT: ${actor.cedula})` : ''}
+          </option>
         ))}
         <option value="NEW" className="text-emerald-400 font-bold bg-background">+ Nuevo {label}...</option>
       </select>
@@ -111,17 +132,72 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
             
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">Nombre Completo</label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">Nombre Completo / Razón Social</label>
                 <input 
                   type="text" 
                   className="bg-input border border-border text-foreground rounded-lg focus:ring-emerald-500 focus:border-emerald-500 block w-full p-3 outline-none transition-all"
-                  placeholder={`Ej: Juan Pérez`}
+                  placeholder={`Ej: Juan Pérez o Empresa SAS`}
                   value={newActorName}
                   onChange={(e) => setNewActorName(e.target.value)}
                   onKeyDown={handleKeyDown}
                   autoFocus
                 />
               </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-gray-400 mb-1">Tipo Doc.</label>
+                  <select
+                    value={role === 'Portador' ? 'CC' : newTipoDoc}
+                    disabled={role === 'Portador'}
+                    onChange={(e) => setNewTipoDoc(e.target.value)}
+                    className="bg-input border border-border text-foreground rounded-lg p-2.5 w-full text-sm outline-none disabled:opacity-70"
+                  >
+                    <option value="NIT">NIT</option>
+                    <option value="CC">CC</option>
+                    <option value="CE">CE</option>
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-medium text-gray-400 mb-1">
+                    {role === 'Portador' ? 'Cédula (CC) * Obligatoria' : 'NIT / Cédula'}
+                  </label>
+                  <input
+                    type="text"
+                    required={role === 'Portador'}
+                    placeholder="Ej: 1010202030"
+                    value={newCedula}
+                    onChange={(e) => setNewCedula(e.target.value)}
+                    className="bg-input border border-border text-foreground rounded-lg p-2.5 w-full text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              {role === 'Portador' && (
+                <div>
+                  <label className="block text-xs font-medium text-gray-400 mb-1">Teléfono (Opcional)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: 3001234567"
+                    value={newTelefono}
+                    onChange={(e) => setNewTelefono(e.target.value)}
+                    className="bg-input border border-border text-foreground rounded-lg p-2.5 w-full text-sm outline-none"
+                  />
+                </div>
+              )}
+
+              {role === 'Cliente' && (
+                <div>
+                  <label className="block text-xs font-medium text-gray-400 mb-1">Correo Facturación (Opcional)</label>
+                  <input
+                    type="email"
+                    placeholder="facturacion@empresa.com"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="bg-input border border-border text-foreground rounded-lg p-2.5 w-full text-sm outline-none"
+                  />
+                </div>
+              )}
               
               <div className="flex justify-end gap-3 pt-2">
                 <button 

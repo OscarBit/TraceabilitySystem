@@ -9,12 +9,24 @@ class RolPersona(enum.Enum):
     Operador = "Operador"
     Tallador = "Tallador"
     Administrador = "Administrador"
+    Portador = "Portador"
 
 class EstadoPiedra(enum.Enum):
     Ingreso = "Ingreso"
     Desbaste = "Desbaste"
     Tallado = "Tallado"
     Entregado = "Entregado"
+
+class CalidadLote(enum.Enum):
+    Fina = "Fina"
+    Comercial_A = "Comercial_A"
+    Comercial_B = "Comercial_B"
+    Comercial_C = "Comercial_C"
+
+class EstadoOrdenTrabajo(enum.Enum):
+    Abierta = "Abierta"
+    Entregada = "Entregada"
+    Anulada = "Anulada"
 
 class Persona(Base):
     __tablename__ = "personas"
@@ -24,6 +36,7 @@ class Persona(Base):
     rol = Column(Enum(RolPersona), nullable=False)
     username = Column(String(50), unique=True, index=True, nullable=True)
     email = Column(String(255), unique=True, index=True, nullable=True)
+    tipo_documento = Column(String(20), nullable=True)
     cedula = Column(String(50), nullable=True)
     telefono = Column(String(50), nullable=True)
     password_hash = Column(String(255), nullable=True)
@@ -40,10 +53,15 @@ class Lote(Base):
     __tablename__ = "lotes"
 
     id = Column(String(50), primary_key=True, index=True)
+    orden_trabajo_id = Column(String(50), ForeignKey("ordenes_trabajo.id"), nullable=True, index=True)
     cliente_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
     cantidad_piedras = Column(Integer, nullable=False)
     peso_total_ct = Column(Float, nullable=False)
+    tipo_piedra = Column(String(100), default="Esmeralda", nullable=False)
+    calidad = Column(Enum(CalidadLote), default=CalidadLote.Fina, nullable=False)
+    estado_granel = Column(String(30), default="Recibido", nullable=False)
     responsable_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
+    portador_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
     fecha_registro = Column(DateTime, default=datetime.utcnow)
     qr_token = Column(String(255), nullable=True)
     is_active = Column(Integer, default=1)  # 1 for active, 0 for rejected
@@ -51,7 +69,57 @@ class Lote(Base):
 
     cliente = relationship("Persona", foreign_keys=[cliente_id])
     responsable = relationship("Persona", foreign_keys=[responsable_id])
+    portador = relationship("Persona", foreign_keys=[portador_id])
     piedras = relationship("Piedra", back_populates="lote")
+    orden_trabajo = relationship("OrdenTrabajo", back_populates="lotes", foreign_keys=[orden_trabajo_id])
+
+
+class OrdenTrabajo(Base):
+    __tablename__ = "ordenes_trabajo"
+
+    id = Column(String(50), primary_key=True, index=True)
+    cliente_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
+    responsable_recepcion_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
+    estado = Column(Enum(EstadoOrdenTrabajo), default=EstadoOrdenTrabajo.Abierta, nullable=False)
+
+    # Datos regulatorios y de entrega (RUCOM es opcional y propio de cada OT)
+    rucom = Column(String(100), nullable=True)
+    responsable_entrega_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
+
+    # Totales de material (consolidado de lotes activos)
+    quilates_recibidos = Column(Float, default=0.0, nullable=False)
+    piedras_recibidas = Column(Integer, default=0, nullable=False)
+    quilates_entregados = Column(Float, nullable=True)
+    piedras_entregadas = Column(Integer, nullable=True)
+
+    # Desglose opcional por tratamiento al finalizar (independiente de transformación)
+    piedras_aceite_resina_no_endurecida = Column(Integer, nullable=True)
+    quilates_aceite_resina_no_endurecida = Column(Float, nullable=True)
+    piedras_resina_endurecida = Column(Integer, nullable=True)
+    quilates_resina_endurecida = Column(Float, nullable=True)
+    piedras_sin_especificar = Column(Integer, nullable=True)
+    quilates_sin_especificar = Column(Float, nullable=True)
+    piedras_sin_tratamiento = Column(Integer, nullable=True)
+    quilates_sin_tratamiento = Column(Float, nullable=True)
+
+    # Valores contables (COP)
+    valor_por_quilate = Column(Float, nullable=True)
+    total_facturar = Column(Float, nullable=True)
+
+    # Fechas
+    fecha_recepcion = Column(DateTime, default=datetime.utcnow, nullable=False)
+    fecha_entrega = Column(DateTime, nullable=True)
+    fecha_facturacion = Column(DateTime, nullable=True)
+
+    # Notas de recepción y facturación
+    notas_recepcion = Column(Text, nullable=True)
+    nota_proceso = Column(Text, nullable=True)
+    nota_figuras = Column(Text, nullable=True)
+
+    cliente = relationship("Persona", foreign_keys=[cliente_id])
+    responsable_recepcion = relationship("Persona", foreign_keys=[responsable_recepcion_id])
+    responsable_entrega = relationship("Persona", foreign_keys=[responsable_entrega_id])
+    lotes = relationship("Lote", back_populates="orden_trabajo", foreign_keys=[Lote.orden_trabajo_id])
 
 class Piedra(Base):
     __tablename__ = "piedras"

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (Órdenes de Trabajo, Granel Comercial y Pre-Facturación)
+- **Calidades y Tipos de Piedra en `Lote`**: Soporte para `tipo_piedra` (*Esmeralda* por defecto) y `calidad` (`Fina`, `Comercial_A`, `Comercial_B`, `Comercial_C`). Solo la calidad `Fina` genera piedras individuales con seguimiento detallado por fases; las calidades comerciales generan únicamente el código/QR de lote.
+- **Órdenes de Trabajo (`OrdenTrabajo` / `OT-YYYY-NNN`)**: Nueva entidad 1:1 con `Lote`, router `/ordenes/` (`GET`, `PUT /cerrar`, `PATCH /facturacion`) y vistas `OrdenTrabajoList.jsx` + `OrdenTrabajoViewer.jsx` con navegación bidireccional `OT ↔ Trazabilidad`.
+- **RUCOM opcional por OT**: Campo `rucom` específico e independiente por Orden de Trabajo (no asociado ni heredado del cliente).
+- **Reglas de Negocio y Desglose Opcional**: Validación estricta de `quilates_entregados <= quilates_recibidos`, `piedras_entregadas <= piedras_recibidas` y consistencia matemática del desglose opcional por tratamiento (Aceite/Resina no endurecida, Resina endurecida, Sin Especificar, Sin Tratamiento).
+- **Reporte Contable Pre-Facturación ("Detalles Facturación")**: Vista imprimible PDF y exportación CSV (UTF-8 BOM) con NIT/CC, Correo, RUCOM, Valor por quilate, Total COP, Fechas y Notas de Facturación (sin conexión a Siigo).
+- **Migración No Destructiva (`backend/app/migrations.py`)**: Actualización automática e idempotente de SQLite en arranque sin pérdida de datos.
+
 ### Security & Quality (Nov 2026)
 - **Migración `python-jose` → `PyJWT>=2.10.0`**: Eliminadas 3 vulnerabilidades abiertas (`PYSEC-2026-4298`, `PYSEC-2026-1325`) en `backend/requirements.txt` y `backend/Dockerfile`, logrando **0 CVEs** en `pip-audit`.
 - **Hardening JWT (`backend/app/auth.py`)**: Validación estricta de claims requeridos (`exp`, `sub`), reemplazo de `datetime.utcnow()` por `datetime.now(timezone.utc)`, y validación *fail-fast* de `JWT_SECRET_KEY` cuando `ENVIRONMENT=production`.

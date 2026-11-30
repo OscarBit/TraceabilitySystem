@@ -18,7 +18,11 @@ app.add_middleware(
 )
 
 
-from app.routers import personas, lotes, piedras, dashboard, auth, procesos, ubicaciones
+from app.routers import personas, lotes, piedras, dashboard, auth, procesos, ubicaciones, ordenes
+from app.migrations import run_non_destructive_migrations
+from app.database import engine
+
+run_non_destructive_migrations(engine)
 from app.auth import get_current_user
 from fastapi.staticfiles import StaticFiles
 from fastapi import UploadFile, File
@@ -39,6 +43,7 @@ app.include_router(piedras.router)
 app.include_router(procesos.router, dependencies=[Depends(get_current_user)])
 app.include_router(dashboard.router, dependencies=[Depends(get_current_user)])
 app.include_router(ubicaciones.router, dependencies=[Depends(get_current_user)])
+app.include_router(ordenes.router, dependencies=[Depends(get_current_user)])
 
 @app.post("/upload/image", dependencies=[Depends(get_current_user)])
 async def upload_image(file: UploadFile = File(...)):
