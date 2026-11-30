@@ -1,0 +1,442 @@
+import pyotp
+from app.auth import create_access_token, get_password_hash
+from app.models import (
+    HistorialEstadoPiedra,
+    Lote,
+    OrdenTrabajo,
+    Persona,
+    Piedra,
+    Proceso,
+    RolPersona,
+    Ubicacion,
+)
+from app.schemas.base import (
+    HistorialEstadoResponse,
+    LoteDetailResponse,
+    LoteResponse,
+    OrdenLoteSummary,
+    OrdenTrabajoResponse,
+    PersonaResponse,
+    PiedraListDetailResponse,
+    PiedraQRResponse,
+    ProcesoResponse,
+    UbicacionResponse,
+)
+from app.utils.field_access import (
+    filter_fields_for_role,
+    load_field_access_config,
+    validate_yaml_coverage,
+)
+
+
+def _headers_for(username: str, rol: str) -> dict[str, str]:
+    token = create_access_token({"sub": username, "rol": rol})
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _ensure_tallador(test_db) -> dict[str, str]:
+    db = test_db()
+    user = db.query(Persona).filter(Persona.username == "tallador_test").first()
+    if not user:
+        user = Persona(
+            nombre="Tallador Test",
+            rol=RolPersona.Tallador,
+            username="tallador_test",
+            password_hash=get_password_hash("tallador123"),
+            cedula="777888999",
+            telefono="3007778899",
+        )
+        db.add(user)
+        db.commit()
+    db.close()
+    return _headers_for("tallador_test", "Tallador")
+
+
+# ==============================================================================
+# 1. DRIFT CHECK: models.py + schemas/base.py <-> entity_field_access.yaml
+# ==============================================================================
+def test_yaml_drift_check_covers_all_models_and_schemas():
+    models_map = {
+        "Persona": Persona,
+        "Ubicacion": Ubicacion,
+        "Proceso": Proceso,
+        "Lote": Lote,
+        "OrdenTrabajo": OrdenTrabajo,
+        "Piedra": Piedra,
+        "HistorialEstadoPiedra": HistorialEstadoPiedra,
+    }
+    schemas_map = {
+        "Persona": [PersonaResponse],
+        "Ubicacion": [UbicacionResponse],
+        "Proceso": [ProcesoResponse],
+        "Lote": [LoteResponse, LoteDetailResponse, OrdenLoteSummary],
+        "OrdenTrabajo": [OrdenTrabajoResponse],
+        "Piedra": [PiedraQRResponse, PiedraListDetailResponse],
+        "HistorialEstadoPiedra": [HistorialEstadoResponse],
+    }
+    errors = validate_yaml_coverage(models_map, schemas_map)
+    assert errors == [], f"Drift detectado en entity_field_access.yaml: {errors}"
+
+    cfg = load_field_access_config()
+    assert set(cfg["never_expose"]["Persona"]) == {
+        "password_hash",
+        "totp_secret",
+        "two_factor_code",
+    }
+
+
+# ==============================================================================
+# 2. RBAC POR CAMPO Y RECHAZO 401 SIN JWT
+# ==============================================================================
+def test_missing_jwt_returns_401_on_all_protected_endpoints(client):
+    endpoints = [
+        ("POST", "/ordenes/", {"cliente_id": 1, "responsable_recepcion_id": 1}),
+        ("GET", "/ordenes/", None),
+        ("GET", "/ordenes/OT-2026-001", None),
+        ("GET", "/personas/", None),
+        ("GET", "/personas/rol/Cliente", None),
+        ("POST", "/personas/", {"nombre": "X", "rol": "Cliente"}),
+        ("PUT", "/personas/1/email", {"email": "x@example.com"}),
+    ]
+    for method, url, payload in endpoints:
+        res = client.request(method, url, json=payload) if payload is not None else client.request(method, url)
+        assert res.status_code == 401, f"{method} {url} devolvió {res.status_code} en vez de 401"
+
+
+def test_role_based_field_filtering_admin_operador_tallador(
+    client, test_db, auth_headers_admin, auth_headers_operador
+):
+    tallador_headers = _ensure_tallador(test_db)
+
+    # Crear cliente con cédula y email, y portador con cédula
+    cli_res = client.post(
+        "/personas/",
+        json={
+            "nombre": "Cliente Confidencial",
+            "rol": "Cliente",
+            "tipo_documento": "NIT",
+            "cedula": "900999888-1",
+            "email": "finanzas@cliente.com",
+            "telefono": "3109998877",
+        },
+        headers=auth_headers_admin,
+    )
+    assert cli_res.status_code == 200
+    cliente_id = cli_res.json()["id"]
+
+    port_res = client.post(
+        "/personas/",
+        json={
+            "nombre": "Portador Verificado",
+            "rol": "Portador",
+            "cedula": "5544332211",
+            "telefono": "3125544332",
+        },
+        headers=auth_headers_admin,
+    )
+    assert port_res.status_code == 200
+    portador_id = port_res.json()["id"]
+
+    # Crear lote comercial con OT, RUCOM y valor_por_quilate
+    lote_res = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": cliente_id,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 10,
+            "peso_total_ct": 20.0,
+            "tipo_piedra": "Esmeralda",
+            "calidad": "Comercial_A",
+            "rucom": "RUCOM-SEC-001",
+            "valor_por_quilate": 75000.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert lote_res.status_code == 200
+    lote_id = lote_res.json()["id"]
+    ot_id = lote_res.json()["orden_trabajo_id"]
+
+    # Cerrar OT para generar total_facturar y fecha_facturacion
+    close_res = client.put(
+        f"/ordenes/{ot_id}/cerrar",
+        json={
+            "responsable_entrega_id": portador_id,
+            "identidad_verificada": True,
+            "quilates_entregados": 10.0,
+            "piedras_entregadas": 10,
+            "valor_por_quilate": 75000.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert close_res.status_code == 200
+
+    # --- A. Administrador ve todo (excepto never_expose) ---
+    ot_admin = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_admin["valor_por_quilate"] == 75000.0
+    assert ot_admin["total_facturar"] == 750000.0
+    assert ot_admin["rucom"] == "RUCOM-SEC-001"
+    assert ot_admin["cliente_cedula"] == "900999888-1"
+    assert ot_admin["cliente_email"] == "finanzas@cliente.com"
+    assert ot_admin["responsable_entrega_cedula"] == "5544332211"
+
+    # --- B. Operador SÍ ve portador_nombre/cedula, NO ve finanzas ni cliente_cedula/email/rucom ---
+    ot_op = client.get(f"/ordenes/{ot_id}", headers=auth_headers_operador).json()
+    assert ot_op["responsable_entrega_nombre"] == "Portador Verificado"
+    assert ot_op["responsable_entrega_cedula"] == "5544332211"
+    assert ot_op["lotes"][0]["portador_nombre"] == "Portador Verificado"
+    assert ot_op["lotes"][0]["portador_cedula"] == "5544332211"
+    assert ot_op["valor_por_quilate"] is None
+    assert ot_op["total_facturar"] is None
+    assert ot_op["fecha_facturacion"] is None
+    assert ot_op["rucom"] is None
+    assert ot_op["cliente_cedula"] is None
+    assert ot_op["cliente_email"] is None
+
+    # --- C. Tallador NO ve datos del cliente ni financieros ni cédula del portador ---
+    ot_tal = client.get(f"/ordenes/{ot_id}", headers=tallador_headers).json()
+    assert ot_tal["cliente_id"] is None
+    assert ot_tal["cliente_nombre"] is None
+    assert ot_tal["cliente_cedula"] is None
+    assert ot_tal["cliente_email"] is None
+    assert ot_tal["valor_por_quilate"] is None
+    assert ot_tal["total_facturar"] is None
+    assert ot_tal["rucom"] is None
+    assert ot_tal["responsable_entrega_cedula"] is None
+    assert ot_tal["tipo_piedra"] == "Esmeralda"
+
+    lote_tal = client.get(f"/lotes/{lote_id}", headers=tallador_headers).json()
+    assert lote_tal["cliente_id"] is None
+    assert lote_tal["portador_nombre"] is None
+    assert lote_tal["portador_cedula"] is None
+    assert lote_tal["peso_total_ct"] == 20.0
+
+    # --- D. never_expose nunca se filtra incluso para Administrador ---
+    filtered_persona = filter_fields_for_role(
+        "Persona",
+        {
+            "id": 2,
+            "nombre": "Admin",
+            "rol": "Administrador",
+            "password_hash": "SECRET",
+            "totp_secret": "SECRET",
+            "two_factor_code": "123456",
+        },
+        "Administrador",
+    )
+    assert filtered_persona["password_hash"] is None
+    assert filtered_persona["totp_secret"] is None
+    assert filtered_persona["two_factor_code"] is None
+
+
+# ==============================================================================
+# 3. INVARIANTES DE NEGOCIO (RN-01 a RN-10)
+# ==============================================================================
+def test_rn01_rn02_rn03_rn04_stone_lifecycle_and_invariants(
+    client, auth_headers_admin, auth_headers_operador
+):
+    # RN-05: Fina genera piedras individuales + QRs
+    lote_res = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "cantidad_piedras": 2,
+            "peso_total_ct": 5.0,
+            "calidad": "Fina",
+        },
+        headers=auth_headers_admin,
+    )
+    assert lote_res.status_code == 200
+    piedras = lote_res.json()["piedras_generadas"]
+    assert len(piedras) == 2
+    p1_id, p1_qr = piedras[0]["id"], piedras[0]["qr_token"]
+    p2_id, p2_qr = piedras[1]["id"], piedras[1]["qr_token"]
+
+    # RN-01: Suma de pesos Ingreso <= Lote.peso_total_ct
+    assert (
+        client.post(
+            f"/piedras/{p1_id}/estado",
+            json={"estado": "Ingreso", "peso_ct": 3.5, "plan_corte": "Esmeralda Octagonal", "qr_token": p1_qr},
+            headers=auth_headers_operador,
+        ).status_code
+        == 200
+    )
+    exceed_lote = client.post(
+        f"/piedras/{p2_id}/estado",
+        json={"estado": "Ingreso", "peso_ct": 2.0, "qr_token": p2_qr},
+        headers=auth_headers_operador,
+    )
+    assert exceed_lote.status_code == 400
+
+    # RN-02: Conservación de peso (Desbaste <= Ingreso)
+    exceed_stone = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Desbaste", "peso_ct": 3.6, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    )
+    assert exceed_stone.status_code == 400
+
+    # RN-04: Desbaste hereda plan_corte de Ingreso si no se provee
+    desbaste_ok = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Desbaste", "peso_ct": 3.0, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    )
+    assert desbaste_ok.status_code == 200
+    assert desbaste_ok.json()["plan_corte"] == "Esmeralda Octagonal"
+
+    # RN-03: Inmutabilidad de Historial y bloqueo en Entregado
+    entregado_ok = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Entregado", "peso_ct": 2.5, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    )
+    assert entregado_ok.status_code == 200
+
+    revert_res = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Tallado", "peso_ct": 2.5, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    )
+    assert revert_res.status_code == 403
+
+    measure_change = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Entregado", "peso_ct": 2.0, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    )
+    assert measure_change.status_code == 403
+
+    plan_change = client.patch(
+        f"/piedras/{p1_id}/plan_corte",
+        json={"plan_corte": "Otro"},
+        headers=auth_headers_operador,
+    )
+    assert plan_change.status_code == 403
+
+    hist = client.get(f"/piedras/{p1_id}/historial?token={p1_qr}", headers=auth_headers_operador).json()
+    assert [h["estado_registrado"] for h in hist] == ["Ingreso", "Desbaste", "Entregado"]
+
+
+def test_rn05_rn06_rn07_rn08_rn09_ot_and_lote_invariants(
+    client, auth_headers_admin, auth_headers_operador
+):
+    # RN-06: Portador requiere cédula y unicidad
+    assert (
+        client.post("/personas/", json={"nombre": "Sin CC", "rol": "Portador"}, headers=auth_headers_operador).status_code
+        == 422
+    )
+    p_res = client.post(
+        "/personas/",
+        json={"nombre": "Portador RN06", "rol": "Portador", "cedula": "8899001122"},
+        headers=auth_headers_operador,
+    )
+    assert p_res.status_code == 200
+    portador_id = p_res.json()["id"]
+    assert (
+        client.post(
+            "/personas/",
+            json={"nombre": "Portador Dup", "rol": "Portador", "cedula": "8899001122"},
+            headers=auth_headers_operador,
+        ).status_code
+        == 400
+    )
+
+    # RN-05: Comercial no genera piedras y no convierte a Fina
+    l_com = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 20,
+            "peso_total_ct": 40.0,
+            "calidad": "Comercial_A",
+        },
+        headers=auth_headers_admin,
+    )
+    assert l_com.status_code == 200
+    assert l_com.json()["piedras_generadas"] == []
+    lote_id = l_com.json()["id"]
+    ot_id = l_com.json()["orden_trabajo_id"]
+
+    assert client.put(f"/lotes/{lote_id}", json={"calidad": "Fina"}, headers=auth_headers_admin).status_code == 400
+
+    # RN-07 & RN-08: Cierre OT, verificación identidad, cálculo total_facturar y bloqueo billing Operador
+    assert (
+        client.put(
+            f"/ordenes/{ot_id}/cerrar",
+            json={"responsable_entrega_id": portador_id, "identidad_verificada": False, "quilates_entregados": 10.0, "piedras_entregadas": 10},
+            headers=auth_headers_operador,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/ordenes/{ot_id}/facturacion",
+            json={"valor_por_quilate": 50000.0},
+            headers=auth_headers_operador,
+        ).status_code
+        == 403
+    )
+
+    # RN-09: Anulación de OT por Operador prohibida (403); Admin sin motivo (422); Admin con motivo (200)
+    assert (
+        client.post(f"/ordenes/{ot_id}/anular", json={"nota": "Intento"}, headers=auth_headers_operador).status_code
+        == 403
+    )
+    assert client.post(f"/ordenes/{ot_id}/anular", json={"nota": "   "}, headers=auth_headers_admin).status_code == 422
+    anular_ok = client.post(
+        f"/ordenes/{ot_id}/anular", json={"nota": "Error de ingreso"}, headers=auth_headers_admin
+    )
+    assert anular_ok.status_code == 200
+    assert anular_ok.json()["estado"] == "Anulada"
+
+
+def test_rn10_security_2fa_and_qr_hmac(client, test_db, auth_headers_operador):
+    # RN-10: Admin requiere 2FA TOTP válido
+    db = test_db()
+    secret = pyotp.random_base32()
+    admin_2fa = db.query(Persona).filter(Persona.username == "admin_2fa_rn10").first()
+    if not admin_2fa:
+        admin_2fa = Persona(
+            nombre="Admin 2FA RN10",
+            rol=RolPersona.Administrador,
+            username="admin_2fa_rn10",
+            password_hash=get_password_hash("AdminPass123!"),
+            totp_secret=secret,
+            cedula="1234567890",
+        )
+        db.add(admin_2fa)
+        db.commit()
+    else:
+        secret = admin_2fa.totp_secret
+    db.close()
+
+    missing_2fa = client.post(
+        "/auth/token", data={"username": "admin_2fa_rn10", "password": "AdminPass123!"}
+    )
+    assert missing_2fa.status_code == 403
+
+    valid_code = pyotp.TOTP(secret).now()
+    ok_2fa = client.post(
+        "/auth/token",
+        data={"username": "admin_2fa_rn10", "password": "AdminPass123!", "two_factor_code": valid_code},
+    )
+    assert ok_2fa.status_code == 200
+    assert "access_token" in ok_2fa.json()
+
+    # RN-10: Operador requiere qr_token HMAC válido en /piedras/{id}/estado
+    lote_res = client.post(
+        "/lotes/",
+        json={"cliente_id": 1, "responsable_id": 1, "cantidad_piedras": 1, "peso_total_ct": 2.0, "calidad": "Fina"},
+        headers=auth_headers_operador,
+    )
+    pid = lote_res.json()["piedras_generadas"][0]["id"]
+    bad_qr = client.post(
+        f"/piedras/{pid}/estado",
+        json={"estado": "Ingreso", "peso_ct": 1.0, "qr_token": "forged-hmac"},
+        headers=auth_headers_operador,
+    )
+    assert bad_qr.status_code == 403

@@ -6,6 +6,7 @@ from app.models import Piedra, HistorialEstadoPiedra, EstadoPiedra
 from app.schemas.base import PiedraEstadoUpdate, HistorialEstadoResponse, PlanCorteUpdate
 from app.auth import get_current_user
 from app.utils.security import verify_qr_token
+from app.utils.field_access import filter_fields_for_role
 
 router = APIRouter(prefix="/piedras", tags=["piedras"])
 
@@ -100,7 +101,7 @@ def update_piedra_estado(id: str, data: PiedraEstadoUpdate, db: Session = Depend
     db.commit()
     db.refresh(nuevo_historial)
     
-    return nuevo_historial
+    return filter_fields_for_role("HistorialEstadoPiedra", nuevo_historial, current_user.rol)
 
 @router.get("/{id}/historial", response_model=list[HistorialEstadoResponse])
 def get_piedra_historial(id: str, token: str = None, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
@@ -120,7 +121,7 @@ def get_piedra_historial(id: str, token: str = None, db: Session = Depends(get_d
         HistorialEstadoPiedra.piedra_id == id
     ).order_by(HistorialEstadoPiedra.fecha_actualizacion.asc()).all()
         
-    return historial
+    return filter_fields_for_role("HistorialEstadoPiedra", historial, current_user.rol)
 
 @router.patch("/{id}/plan_corte")
 def update_plan_corte(id: str, data: PlanCorteUpdate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):

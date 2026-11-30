@@ -1,0 +1,624 @@
+# ==============================================================================
+# Entity Field Access Control Matrix (RBAC por Campo)
+# Fuente de verdad viva para el filtrado de respuestas API y Drift Check.
+# Roles: Administrador, Operador, Tallador, Cliente, Portador
+# Niveles: rw (lectura/escritura), r (solo lectura), none (oculto / None)
+# ==============================================================================
+version: "1.0"
+
+roles:
+  - Administrador
+  - Operador
+  - Tallador
+  - Cliente
+  - Portador
+
+never_expose:
+  Persona:
+    - password_hash
+    - totp_secret
+    - two_factor_code
+
+entities:
+  Persona:
+    model: app.models.Persona
+    schemas:
+      - app.schemas.base.PersonaResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      nombre:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      rol:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      username:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+      email:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      tipo_documento:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: r
+      cedula:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: none
+        Portador: r
+      telefono:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: none
+        Portador: r
+      password_hash:
+        Administrador: none
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+      two_factor_code:
+        Administrador: none
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+      totp_secret:
+        Administrador: none
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+
+  Ubicacion:
+    model: app.models.Ubicacion
+    schemas:
+      - app.schemas.base.UbicacionResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      nombre:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+
+  Proceso:
+    model: app.models.Proceso
+    schemas:
+      - app.schemas.base.ProcesoResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      nombre:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      descripcion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+
+  Lote:
+    model: app.models.Lote
+    schemas:
+      - app.schemas.base.LoteResponse
+      - app.schemas.base.LoteDetailResponse
+      - app.schemas.base.OrdenLoteSummary
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      orden_trabajo_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      cliente_id:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: none
+      cantidad_piedras:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      peso_total_ct:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      tipo_piedra:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      calidad:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      estado_granel:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      responsable_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      portador_id:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: r
+      portador_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: r
+      portador_cedula:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: none
+        Portador: r
+      fecha_registro:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      qr_token:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      is_active:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      motivo_anulacion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedras:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedras_generadas:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+
+  OrdenTrabajo:
+    model: app.models.OrdenTrabajo
+    schemas:
+      - app.schemas.base.OrdenTrabajoResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      lote_id:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      lotes:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      cliente_id:
+        Administrador: rw
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: none
+      responsable_recepcion_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      estado:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      rucom:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      responsable_entrega_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: none
+        Cliente: r
+        Portador: r
+      quilates_recibidos:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      piedras_recibidas:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      quilates_entregados:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      piedras_entregadas:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      piedras_aceite_resina_no_endurecida:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      quilates_aceite_resina_no_endurecida:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedras_resina_endurecida:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      quilates_resina_endurecida:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedras_sin_especificar:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      quilates_sin_especificar:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedras_sin_tratamiento:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      quilates_sin_tratamiento:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      valor_por_quilate:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      total_facturar:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      fecha_recepcion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      fecha_entrega:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      fecha_facturacion:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      notas_recepcion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      nota_proceso:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      nota_figuras:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      tipo_piedra:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      calidad:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      cliente_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: none
+      cliente_tipo_documento:
+        Administrador: r
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      cliente_cedula:
+        Administrador: r
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+      cliente_email:
+        Administrador: r
+        Operador: none
+        Tallador: none
+        Cliente: none
+        Portador: none
+      responsable_recepcion_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      responsable_entrega_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: r
+      responsable_entrega_cedula:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: none
+        Portador: r
+
+  Piedra:
+    model: app.models.Piedra
+    schemas:
+      - app.schemas.base.PiedraQRResponse
+      - app.schemas.base.PiedraListDetailResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      lote_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      estado_actual:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      qr_token:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      peso_ct:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      tallador_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: none
+        Portador: none
+      plan_corte:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      proceso_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+
+  HistorialEstadoPiedra:
+    model: app.models.HistorialEstadoPiedra
+    schemas:
+      - app.schemas.base.HistorialEstadoResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedra_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      estado_registrado:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      peso_ct:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      longitud_mm:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      ancho_mm:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      profundo_mm:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      plan_corte:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      proceso_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      ubicacion_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: none
+        Portador: none
+      tallador_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: none
+        Portador: none
+      foto_url:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      notas:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      fecha_actualizacion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
