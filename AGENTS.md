@@ -63,6 +63,29 @@ Tracker System manages the inventory and traceability of precious stones.
 - **Stone Weight Conservation**: A `Piedra`'s weight can never artificially increase. When moving between processing phases (e.g., `Ingreso` → `Desbaste` → `Tallado`), the new weight must be **less than or equal to** its previous weight.
 - **Immutability**: Historical status records (`HistorialEstadoPiedra`) for a stone are immutable. Append new states rather than modifying past states.
 
+### Mandatory Domain & Governance References
+Before designing or modifying domain logic, endpoints, schemas, or RBAC rules, every agent MUST consult:
+- `docs/BUSINESS_RULES.md` — Canonical domain specification, ERD, invariants (`RN-01` to `RN-10`), and process flows.
+- `docs/ENTITY_FIELD_ACCESS.md` — Human-readable field-level RBAC access matrix.
+- `backend/app/config/entity_field_access.yaml` — Live single source of truth for per-role field exposure and `never_expose` secrets.
+- `docs/adr/README.md` — Architecture Decision Records index.
+- `docs/CHANGE_REQUEST_TEMPLATE.md` — High-level ADR-style Change Request translator template for new features or fixes.
+- `.agent/rules/business-rules.md` — Concise, mandatory agent rules on domain invariants and forbidden field exposure.
+
+### Change Gate vs. Consultation & Request Translator (KDD + XP)
+- **Consultations / Questions**: Pure questions or explanations about the app do **not** trigger the change gate.
+- **No Uninformed Assumptions & Destructive-Change Gate (`/grill-me`)**:
+  - Never start coding with unstated assumptions.
+  - Distinguish **safe/minor changes** (e.g., UI label/format adjustments or non-breaking renames) from **destructive or structural changes** (e.g., **deleting a field, column, entity, or endpoint**, or altering/removing an invariant `RN-01`–`RN-10`). Any destructive or structural change **MUST trigger a `/grill-me` architecture interview** with the user to resolve all design, migration, and compatibility questions before writing code.
+- **Feature / Bugfix Requests**: Before implementing any code change, translate the user's instruction into a high-level **ADR-style Change Request** (per `docs/CHANGE_REQUEST_TEMPLATE.md`) that explicitly states:
+  1. What changes will be made (Context, Scope, Technical Decision).
+  2. Impact on existing business rules (`RN-01`–`RN-10`) — whether it leaves them untouched, modifies one (requires confirmation), or adds a new one (document in `docs/BUSINESS_RULES.md` and `docs/adr/` if structural).
+  3. Impact on `backend/app/config/entity_field_access.yaml` and TDD acceptance criteria.
+- **Mandatory Closeout**: After verifying tests pass, update affected documentation (`docs/`, `MEMORY.md`, `CHANGELOG.md`) and create clean **conventional commits** referencing the relevant ADR/CR so no uncommitted `U`/`M` drift remains.
+
+### Field-Level Access & Invariant Shielding Rule (Blindaje)
+- **YAML Synchronization & Invariant Gate**: Any change to `backend/app/models.py`, `backend/app/schemas/base.py`, or `backend/app/routers/` **MUST** keep `backend/app/config/entity_field_access.yaml` (and `docs/ENTITY_FIELD_ACCESS.md`) synchronized with all columns and response fields, and **MUST** pass `pytest tests/test_business_invariants.py` (including drift checks, role-based field filtering, and `RN-01`–`RN-10` invariants) before completion.
+
 ---
 
 ## 🔒 Security Model & Infrastructure

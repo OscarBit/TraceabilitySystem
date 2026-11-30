@@ -3,16 +3,23 @@
 This file acts as the short-term and long-term memory for AI assistants working on the project. It tracks current architecture, recent changes, and immediate goals.
 
 ## 📍 Current State
-The project is a fully functional MVP with containerized deployment.
-- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules and 2FA for administrators. 
-- **Frontend**: React SPA is functional. Implements deep linking for stones (`/trazabilidad/:id`) and lots (`/lotes/:id`).
+The project is a fully functional MVP with containerized deployment, formal domain documentation, and automated invariant/RBAC enforcement.
+- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules (`RN-01`–`RN-10`), 2FA for administrators, HMAC `qr_token` for operators, and live YAML-driven field-level RBAC filtering (`backend/app/config/entity_field_access.yaml`).
+- **Frontend**: React SPA is functional. Implements deep linking for stones (`/trazabilidad/:id`) and lots (`/lotes/:id`), plus `OrdenTrabajo`, `CalidadLote`, and DIAN pre-invoicing views.
 - **Deployment**: `docker-compose.yml` is configured for production with Caddy (HTTPS) and Nginx (reverse proxy for `/api/`).
+- **Documentation & Governance**: Canonical domain rules (`docs/BUSINESS_RULES.md`), field-level access matrix (`docs/ENTITY_FIELD_ACCESS.md`), ADRs (`docs/adr/README.md`), and agent rules (`.agent/rules/business-rules.md`) are established.
 - **Testing**: A professional testing harness is in place.
-  - Backend uses `pytest` and runs via GitHub Actions and a dedicated `docker-compose.test.yml`.
+  - Backend uses `pytest` (including `tests/test_business_invariants.py` for YAML drift checks, role field filtering, and business invariants) and runs via GitHub Actions and a dedicated `docker-compose.test.yml`.
   - Frontend uses `vitest` and `@testing-library/react`.
 
-## 🕒 Recent Milestones (October 2026)
-- **Codebase Optimization & Cleanup (Phases 1-4)**:
+## 🕒 Recent Milestones (October – November 2026)
+- **Domain Documentation, ADRs & Invariant Shielding (Nov 2026)**:
+  - **Canonical Domain & ADRs**: Documented full ERD, `RN-01`–`RN-10` invariants, emerald business assumptions vs. future evolution, and 5 Mermaid flows in `docs/BUSINESS_RULES.md`, alongside 5 ADRs (`ADR-001`–`ADR-005`) in `docs/adr/README.md` and mandatory rules in `.agent/rules/business-rules.md`.
+  - **Live YAML Field-Level RBAC**: Centralized per-role field visibility and `never_expose` secrets in `backend/app/config/entity_field_access.yaml` (mirrored in `docs/ENTITY_FIELD_ACCESS.md`), enforced across `ordenes`, `personas`, `lotes`, and `piedras` routers.
+  - **Invariant & Drift-Check Test Suite**: Added `backend/tests/test_business_invariants.py` to verify 100% model/schema coverage against the YAML config, enforce role-based field filtering, and guard `RN-01`–`RN-10`.
+- **Órdenes de Trabajo, Granel Comercial (A/B/C) & Pre-Facturación (Nov 2026)**: Implemented `OrdenTrabajo` (`OT-YYYY-NNN`), `CalidadLote` (`Fina` vs `Comercial_A/B/C` with lot-only QR), optional per-OT `rucom`, non-destructive SQLite migrations, treatment breakdown invariants, and printable/CSV accounting report ("Detalles Facturación") ready for DIAN pre-invoicing (without Siigo integration).
+- **Methodology & Security Upgrade (Nov 2026)**: Adopted XP (TDD), Spec-Driven Development, Design by Contract, Context Engineering, and Pre-Task Security Gates (`pip-audit` + `pytest`, `npm audit` + `vitest`, Docker/OWASP/CIS hardening).
+- **Codebase Optimization & Cleanup (Phases 1-4, Oct 2026)**:
   - **Asset & Boilerplate Cleanup**: Purged Tailwind v3 legacy config, boilerplate READMEs, unused assets, and orphaned local SQLite files.
   - **Frontend DRY & Centralized State**: Built Zustand `useAuthStore.js` and refactored `api.js` for auto-resolving relative routes, centralizing Bearer tokens, and unifying 401 logout handling.
   - **Dead Code Removal**: Removed unused `verify_device_code` and `X-Device-Code` legacy headers.
@@ -24,8 +31,7 @@ The project is a fully functional MVP with containerized deployment.
   - **Documentation & Testing**: Full API documentation, ACID transaction details, and 19 passing backend pytest tests + frontend Vitest tests.
 
 ## 🎯 Active Goals & Next Steps
+- **Órdenes de Trabajo, Granel Comercial (A/B/C) & Pre-Facturación (Nov 2026)**: Implemented `OrdenTrabajo` (`OT-YYYY-NNN`), `CalidadLote` (`Fina` vs `Comercial_A/B/C` with lot-only QR), optional per-OT `rucom`, non-destructive SQLite migrations, treatment breakdown invariants, and printable/CSV accounting report ("Detalles Facturación") ready for DIAN pre-invoicing (without Siigo integration).
 - **Methodology & Security Upgrade (Nov 2026)**: Adopted XP (TDD), Spec-Driven Development, Design by Contract, Context Engineering, and Pre-Task Security Gates (`pip-audit` + `pytest`, `npm audit` + `vitest`, Docker/OWASP/CIS hardening).
-- Implement lot bulk reception by weight (granel / peso total en ct sin conteo previo de piedras).
 - Add processes for spherical roughing (esferas), polishing, and drilling for jewelry fabrication.
-- Expand the frontend Vitest suite to cover the Lote creation and Stone processing views.
 - Continuously protect persistent volumes (`tracker-data` and `tracker-uploads`).

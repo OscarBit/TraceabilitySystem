@@ -19,6 +19,12 @@ Tracker System es una aplicación web moderna diseñada para la gestión y traza
 - **Base de Datos:** SQLite (`tracker.db`) integrado (100% migratorio a PostgreSQL/MySQL).
 - **Pruebas:** Pytest y TestClient para cobertura unitaria.
 
+## 📚 Documentación y Arquitectura
+
+- **[Reglas de Negocio y Flujos del Dominio](docs/BUSINESS_RULES.md):** Modelo entidad-relación (ERD), catálogo de invariantes (`RN-01` a `RN-10`), supuestos actuales del negocio esmeraldero y diagramas de secuencia.
+- **[Matriz de Control de Acceso por Campo](docs/ENTITY_FIELD_ACCESS.md):** Política de visibilidad de campos por rol (`Administrador`, `Operador`, `Tallador`, `Cliente`, `Portador`) sincronizada con `backend/app/config/entity_field_access.yaml`.
+- **[Architecture Decision Records (ADRs)](docs/adr/README.md):** Registro histórico de decisiones arquitectónicas, de seguridad y de blindaje de invariantes.
+
 ## 📂 Estructura del Proyecto
 
 El repositorio está dividido en dos aplicaciones:
