@@ -1,7 +1,7 @@
 import enum
 from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Enum, Text
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timezone
 from .database import Base
 
 class RolPersona(enum.Enum):
@@ -62,7 +62,7 @@ class Lote(Base):
     estado_granel = Column(String(30), default="Recibido", nullable=False)
     responsable_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
     portador_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
-    fecha_registro = Column(DateTime, default=datetime.utcnow)
+    fecha_registro = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     qr_token = Column(String(255), nullable=True)
     is_active = Column(Integer, default=1)  # 1 for active, 0 for rejected
     motivo_anulacion = Column(Text, nullable=True)
@@ -107,7 +107,7 @@ class OrdenTrabajo(Base):
     total_facturar = Column(Float, nullable=True)
 
     # Fechas
-    fecha_recepcion = Column(DateTime, default=datetime.utcnow, nullable=False)
+    fecha_recepcion = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     fecha_entrega = Column(DateTime, nullable=True)
     fecha_facturacion = Column(DateTime, nullable=True)
 
@@ -155,7 +155,7 @@ class HistorialEstadoPiedra(Base):
     tallador_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
     foto_url = Column(String(1024), nullable=True)
     notas = Column(Text, nullable=True)
-    fecha_actualizacion = Column(DateTime, default=datetime.utcnow)
+    fecha_actualizacion = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     piedra = relationship("Piedra", back_populates="historial")
     proceso = relationship("Proceso")

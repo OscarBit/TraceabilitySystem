@@ -23,6 +23,11 @@ def create_persona(
     db: Session = Depends(get_db),
     current_user: Persona = Depends(get_current_user),
 ):
+    if current_user.rol not in (RolPersona.Administrador, RolPersona.Operador):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo Administradores u Operadores pueden registrar actores",
+        )
     clean_cedula = _clean_optional(persona.cedula)
     clean_tipo = _clean_optional(persona.tipo_documento)
     if persona.rol == RolPersona.Portador:
@@ -118,6 +123,11 @@ def update_persona_email(
     db: Session = Depends(get_db),
     current_user: Persona = Depends(get_current_user),
 ):
+    if current_user.rol not in (RolPersona.Administrador, RolPersona.Operador):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo Administradores u Operadores pueden actualizar correos de actores",
+        )
     persona = db.query(Persona).filter(Persona.id == id).first()
     if not persona:
         raise HTTPException(status_code=404, detail="Persona no encontrada")

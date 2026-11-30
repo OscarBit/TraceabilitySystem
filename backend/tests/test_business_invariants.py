@@ -22,9 +22,11 @@ from app.schemas.base import (
     ProcesoResponse,
     UbicacionResponse,
 )
+from app.database import Base
 from app.utils.field_access import (
     filter_fields_for_role,
     load_field_access_config,
+    validate_none_fields_are_nullable,
     validate_yaml_coverage,
 )
 
@@ -56,6 +58,7 @@ def _ensure_tallador(test_db) -> dict[str, str]:
 # 1. DRIFT CHECK: models.py + schemas/base.py <-> entity_field_access.yaml
 # ==============================================================================
 def test_yaml_drift_check_covers_all_models_and_schemas():
+    discovered_models = {cls.__name__: cls for cls in Base.__subclasses__()}
     models_map = {
         "Persona": Persona,
         "Ubicacion": Ubicacion,
@@ -65,6 +68,9 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "Piedra": Piedra,
         "HistorialEstadoPiedra": HistorialEstadoPiedra,
     }
+    assert set(discovered_models.keys()) == set(models_map.keys()), (
+        f"Modelos ORM no registrados en el Drift Check: {set(discovered_models.keys()) ^ set(models_map.keys())}"
+    )
     schemas_map = {
         "Persona": [PersonaResponse],
         "Ubicacion": [UbicacionResponse],
@@ -76,6 +82,12 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
     }
     errors = validate_yaml_coverage(models_map, schemas_map)
     assert errors == [], f"Drift detectado en entity_field_access.yaml: {errors}"
+
+    nullable_errors = validate_none_fields_are_nullable(
+        schemas_map,
+        roles_to_check=["Administrador", "Operador", "Tallador"],
+    )
+    assert nullable_errors == [], f"Campos 'none' no son Optional en Pydantic: {nullable_errors}"
 
     cfg = load_field_access_config()
     assert set(cfg["never_expose"]["Persona"]) == {
@@ -101,6 +113,23 @@ def test_missing_jwt_returns_401_on_all_protected_endpoints(client):
     for method, url, payload in endpoints:
         res = client.request(method, url, json=payload) if payload is not None else client.request(method, url)
         assert res.status_code == 401, f"{method} {url} devolvió {res.status_code} en vez de 401"
+
+
+def test_tallador_cannot_create_persona_or_update_email(client, test_db):
+    tallador_headers = _ensure_tallador(test_db)
+    res_create = client.post(
+        "/personas/",
+        json={"nombre": "No Autorizado", "rol": "Cliente"},
+        headers=tallador_headers,
+    )
+    assert res_create.status_code == 403
+
+    res_email = client.put(
+        "/personas/1/email",
+        json={"email": "hack@example.com"},
+        headers=tallador_headers,
+    )
+    assert res_email.status_code == 403
 
 
 def test_role_based_field_filtering_admin_operador_tallador(

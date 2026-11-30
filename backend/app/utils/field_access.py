@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Type
+from typing import Any, Dict, Iterable, List, Optional, Set, Type, Union, get_args, get_origin
 
 import yaml
 from pydantic import BaseModel
@@ -192,4 +192,48 @@ def validate_yaml_coverage(
                         f"Campo never_expose '{entity_name}.{field_name}' tiene permiso para {role_name}"
                     )
 
+    return errors
+
+
+def _field_allows_none(field_info: Any) -> bool:
+    annotation = field_info.annotation
+    if annotation is type(None):
+        return True
+    origin = get_origin(annotation)
+    if origin is Union:
+        return type(None) in get_args(annotation)
+    return str(origin) == "types.UnionType" and type(None) in get_args(annotation)
+
+
+def validate_none_fields_are_nullable(
+    schemas_map: Dict[str, List[Type[BaseModel]]],
+    config: Optional[Dict[str, Any]] = None,
+    roles_to_check: Optional[List[str]] = None,
+) -> List[str]:
+    """
+    Verifica que todo campo marcado como 'none' para algún rol en entity_field_access.yaml
+    acepte None en los response_model de Pydantic, evitando ResponseValidationError (HTTP 500).
+    """
+    cfg = config or load_field_access_config()
+    entities_cfg = cfg.get("entities", {})
+    roles = roles_to_check if roles_to_check is not None else cfg.get("roles", [])
+    errors: List[str] = []
+
+    for entity_name, schema_list in schemas_map.items():
+        fields_cfg = entities_cfg.get(entity_name, {}).get("fields", {})
+        never = get_never_expose_fields(entity_name, cfg)
+        for schema_cls in schema_list:
+            for field_name, field_info in schema_cls.model_fields.items():
+                if field_name in never:
+                    if not _field_allows_none(field_info):
+                        errors.append(
+                            f"{schema_cls.__name__}.{field_name} está en never_expose pero no es Optional"
+                        )
+                    continue
+                perms = fields_cfg.get(field_name, {})
+                has_none = any(perms.get(role_name, "none") == "none" for role_name in roles)
+                if has_none and not _field_allows_none(field_info):
+                    errors.append(
+                        f"{schema_cls.__name__}.{field_name} tiene permiso 'none' para algún rol pero no es Optional en Pydantic"
+                    )
     return errors
