@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (CR-2026-001 / ADR-007 — Entregas Parciales por Lote y Facturación por Ítem)
+- **Entregas Parciales y Notas por Lote (`EntregaLote`, `NotaLote`, `RN-11`, `RN-12`)**:
+  - Soporte de entregas parciales o totales por lote (`POST /lotes/{id}/entregas`) tanto en lotes `Comercial_*` como `Fina` (con `piedra_ids` opcional para marcar piedras como `Entregado`).
+  - Cierre anticipado de lote con `motivo_discrepancia` obligatorio (`HTTP 422` si está vacío cuando el acumulado es menor a `cantidad_piedras`).
+  - Notas de proceso editables en `Recibido` / `EnProceso` (`POST /lotes/{id}/notas`, `PUT /lotes/{id}/notas/{nota_id}`), inmutabilidad de notas vinculadas a entregas, fotografía WebP opcional en lote y trazabilidad de `ultima_nota`.
+- **Acta Imprimible "Recibido a Satisfacción"**: Vista imprimible limpia por entrega con cláusula de deslinde, QR del lote, datos de cliente/portador con cédula verificada y última nota, omitiendo valores financieros y firma digital en pantalla.
+- **Facturación Desglosada por Lote (`RN-08`)**: `valor_por_quilate` asignable por lote (exclusivo `Administrador`), cálculo de `lote.total_facturar` y suma automática en `ot.total_facturar` con tabla desglosada por ítem en "Detalles Facturación" y sección de reimpresión de QRs de lotes en la OT.
+- **Recepción y Cierre Desacoplado (`RN-05`, `RN-07`)**: Creación de OT con solo `cliente_id` obligatorio; creación de lote con `responsable_id` + `portador_id` obligatorios; bloqueo de cierre de OT mientras existan lotes activos sin estado `Entregado` y derivación automática de totales entregados.
+- **Documentación y Gobernanza**: Actualizados `docs/BUSINESS_RULES.md` (ERD, `RN-05`, `RN-07`, `RN-08`, `RN-11`, `RN-12`, diagramas Mermaid), `docs/adr/ADR-007-entregas-parciales-lote-y-facturacion-por-lote.md`, `docs/adr/README.md`, `.agent/rules/business-rules.md` y `MEMORY.md`.
+
 ### Added (Órdenes de Trabajo, Granel Comercial y Pre-Facturación)
 - **Calidades y Tipos de Piedra en `Lote`**: Soporte para `tipo_piedra` (*Esmeralda* por defecto) y `calidad` (`Fina`, `Comercial_A`, `Comercial_B`, `Comercial_C`). Solo la calidad `Fina` genera piedras individuales con seguimiento detallado por fases; las calidades comerciales generan únicamente el código/QR de lote.
 - **Órdenes de Trabajo (`OrdenTrabajo` / `OT-YYYY-NNN`)**: Nueva entidad 1:1 con `Lote`, router `/ordenes/` (`GET`, `PUT /cerrar`, `PATCH /facturacion`) y vistas `OrdenTrabajoList.jsx` + `OrdenTrabajoViewer.jsx` con navegación bidireccional `OT ↔ Trazabilidad`.

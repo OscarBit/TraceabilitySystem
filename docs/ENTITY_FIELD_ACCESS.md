@@ -102,6 +102,16 @@
 | `qr_token` | `rw` | `r` | `r` | `none` | `none` |
 | `is_active` | `rw` | `r` | `r` | `r` | `r` |
 | `motivo_anulacion` | `rw` | `r` | `r` | `r` | `none` |
+| `valor_por_quilate` | `rw` | `none` | `none` | `r` | `none` |
+| `quilates_entregados` | `rw` | `rw` | `r` | `r` | `r` |
+| `piedras_entregadas` | `rw` | `rw` | `r` | `r` | `r` |
+| `total_facturar` | `rw` | `none` | `none` | `r` | `none` |
+| `foto_url` | `rw` | `rw` | `r` | `r` | `r` |
+| `motivo_discrepancia` | `rw` | `rw` | `r` | `r` | `none` |
+| `fecha_entrega` | `rw` | `rw` | `r` | `r` | `r` |
+| `ultima_nota` | `r` | `r` | `r` | `r` | `r` |
+| `notas` | `r` | `r` | `r` | `r` | `none` |
+| `entregas` | `r` | `r` | `r` | `r` | `r` |
 | `piedras` | `r` | `r` | `r` | `r` | `none` |
 | `piedras_generadas` | `r` | `r` | `r` | `none` | `none` |
 
@@ -140,3 +150,32 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `Proceso` | `id`, `nombre`, `descripcion` | `rw` | `r` | `r` | `r` | `none` |
 | `Ubicacion` | `id`, `nombre` | `rw` | `r` | `r` | `r` | `none` |
+
+## 7. `EntregaLote`
+| Campo | Administrador | Operador | Tallador | Cliente | Portador |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `id` | `rw` | `r` | `r` | `r` | `r` |
+| `lote_id` | `rw` | `r` | `r` | `r` | `r` |
+| `portador_id` | `rw` | `rw` | `none` | `r` | `r` |
+| `portador_nombre` | `r` | `r` | `none` | `r` | `r` |
+| `portador_cedula` | `r` | `r` | `none` | `none` | `r` |
+| `responsable_entrega_id` | `rw` | `r` | `r` | `none` | `none` |
+| `responsable_entrega_nombre` | `r` | `r` | `r` | `none` | `none` |
+| `piedras_entregadas` | `rw` | `rw` | `r` | `r` | `r` |
+| `quilates_entregados` | `rw` | `rw` | `r` | `r` | `r` |
+| `foto_url` | `rw` | `rw` | `r` | `r` | `r` |
+| `notas` | `rw` | `rw` | `r` | `r` | `r` |
+| `identidad_verificada` | `rw` | `rw` | `r` | `r` | `r` |
+| `fecha_entrega` | `rw` | `r` | `r` | `r` | `r` |
+
+## 8. `NotaLote`
+| Campo | Administrador | Operador | Tallador | Cliente | Portador |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `id` | `rw` | `r` | `r` | `r` | `none` |
+| `lote_id` | `rw` | `r` | `r` | `r` | `none` |
+| `autor_id` | `rw` | `r` | `r` | `none` | `none` |
+| `autor_nombre` | `r` | `r` | `r` | `none` | `none` |
+| `entrega_id` | `rw` | `r` | `r` | `r` | `none` |
+| `contenido` | `rw` | `rw` | `r` | `r` | `none` |
+| `fecha_creacion` | `rw` | `r` | `r` | `r` | `none` |
+| `fecha_actualizacion` | `rw` | `rw` | `r` | `r` | `none` |

@@ -4,7 +4,7 @@ This file acts as the short-term and long-term memory for AI assistants working 
 
 ## 📍 Current State
 The project is a fully functional MVP with containerized deployment, formal domain documentation, and automated invariant/RBAC enforcement.
-- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules (`RN-01`–`RN-10`), 2FA for administrators, HMAC `qr_token` for operators, and live YAML-driven field-level RBAC filtering (`backend/app/config/entity_field_access.yaml`).
+- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules (`RN-01`–`RN-12`), partial lot deliveries (`EntregaLote`, `NotaLote`), per-lot pricing, 2FA for administrators, HMAC `qr_token` for operators, and live YAML-driven field-level RBAC filtering (`backend/app/config/entity_field_access.yaml`).
 - **Frontend**: React SPA is functional. Implements deep linking for stones (`/trazabilidad/:id`) and lots (`/lotes/:id`), plus `OrdenTrabajo`, `CalidadLote`, and DIAN pre-invoicing views.
 - **Deployment**: `docker-compose.yml` is configured for production with Caddy (HTTPS) and Nginx (reverse proxy for `/api/`).
 - **Documentation & Governance**: Canonical domain rules (`docs/BUSINESS_RULES.md`), field-level access matrix (`docs/ENTITY_FIELD_ACCESS.md`), ADRs (`docs/adr/README.md`), and agent rules (`.agent/rules/business-rules.md`) are established.
@@ -13,8 +13,10 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – November 2026)
+- **CR-2026-001 / ADR-007 — Entregas Parciales por Lote, Acta Recibido a Satisfacción y Facturación por Ítem (Nov 2026)**:
+  - Decoupled `OrdenTrabajo` closing from individual lot deliveries: `EntregaLote` and `NotaLote` enable partial deliveries across `Comercial_*` and `Fina` lots (`RN-11`), editable process notes in `EnProceso` + optional WebP lot photos (`RN-12`), early close with mandatory `motivo_discrepancia`, printable "Recibido a Satisfacción" receipt (without financial values or on-screen signature), per-lot `valor_por_quilate` itemized invoicing (`RN-08`), and mandatory `responsable_id` + `portador_id` at lot creation (`RN-05`).
 - **Domain Documentation, ADRs & Invariant Shielding (Nov 2026)**:
-  - **Canonical Domain & ADRs**: Documented full ERD, `RN-01`–`RN-10` invariants, emerald business assumptions vs. future evolution, and 5 Mermaid flows in `docs/BUSINESS_RULES.md`, alongside 5 ADRs (`ADR-001`–`ADR-005`) in `docs/adr/README.md` and mandatory rules in `.agent/rules/business-rules.md`.
+  - **Canonical Domain & ADRs**: Documented full ERD, `RN-01`–`RN-12` invariants, emerald business assumptions vs. future evolution, and Mermaid flows in `docs/BUSINESS_RULES.md`, alongside ADRs (`ADR-001`–`ADR-007`) in `docs/adr/README.md` and mandatory rules in `.agent/rules/business-rules.md`.
   - **Live YAML Field-Level RBAC**: Centralized per-role field visibility and `never_expose` secrets in `backend/app/config/entity_field_access.yaml` (mirrored in `docs/ENTITY_FIELD_ACCESS.md`), enforced across `ordenes`, `personas`, `lotes`, and `piedras` routers.
   - **Invariant & Drift-Check Test Suite**: Added `backend/tests/test_business_invariants.py` to verify 100% model/schema coverage against the YAML config, enforce role-based field filtering, and guard `RN-01`–`RN-10`.
 - **Órdenes de Trabajo, Granel Comercial (A/B/C) & Pre-Facturación (Nov 2026)**: Implemented `OrdenTrabajo` (`OT-YYYY-NNN`), `CalidadLote` (`Fina` vs `Comercial_A/B/C` with lot-only QR), optional per-OT `rucom`, non-destructive SQLite migrations, treatment breakdown invariants, and printable/CSV accounting report ("Detalles Facturación") ready for DIAN pre-invoicing (without Siigo integration).

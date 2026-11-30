@@ -27,3 +27,4 @@ Tras la revisión arquitectónica (*Sr. Sage Critique*) sobre el blindaje implem
 ## Consecuencias
 - **Positivas:** Se previenen fallos 500 en runtime al filtrar campos, se impide el registro de modelos ORM sin política de acceso, se cierra la escritura no autorizada de actores y se alinea el pipeline de CI con `AGENTS.md`.
 - **Deuda reconocida para futuras iteraciones:** Aislamiento por fila (*Row-Level Security*) para que `Tallador` solo consulte sus piedras asignadas y verificación automática de sincronía entre `entity_field_access.yaml` y `docs/ENTITY_FIELD_ACCESS.md`.
+ 
