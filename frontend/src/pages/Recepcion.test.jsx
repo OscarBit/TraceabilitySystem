@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Recepcion from './Recepcion';
 import * as api from '../utils/api';
+import { useAuthStore } from '../store/useAuthStore';
 
 vi.mock('../components/DynamicActorSelect', () => ({
   default: ({ label, onSelect }) => (
@@ -15,13 +16,18 @@ vi.mock('../components/DynamicActorSelect', () => ({
   ),
 }));
 
-describe('Recepcion page (OT-first 2-step flow)', () => {
+describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     globalThis.alert = vi.fn();
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'admin', rol: 'Administrador' },
+      isAdmin: true,
+    });
   });
 
-  it('shows validation alert when opening OT without required actor fields', async () => {
+  it('shows validation alert when opening OT without cliente_id', async () => {
     vi.spyOn(api, 'fetchAuth').mockResolvedValue({ ok: true, json: async () => [] });
 
     render(
@@ -34,12 +40,12 @@ describe('Recepcion page (OT-first 2-step flow)', () => {
     fireEvent.click(openOtBtn);
 
     expect(globalThis.alert).toHaveBeenCalledWith(
-      expect.stringContaining('Faltan los siguientes datos obligatorios')
+      expect.stringContaining('Cliente (Dueño)')
     );
   });
 
-  it('opens OT first and then registers a lote inside that OT', async () => {
-    vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+  it('opens OT with only cliente_id and registers a lote with responsable_id, portador_id, valor_por_quilate (Admin) and optional foto', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
       if (url.startsWith('/ordenes/?estado=Abierta')) {
         return { ok: true, json: async () => [] };
       }
@@ -49,9 +55,14 @@ describe('Recepcion page (OT-first 2-step flow)', () => {
           json: async () => ({
             id: 'OT-2026-010',
             cliente_id: 1,
-            responsable_recepcion_id: 1,
             estado: 'Abierta',
           }),
+        };
+      }
+      if (url === '/upload/image' && opts?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({ url: '/uploads/lote_test.webp' }),
         };
       }
       if (url === '/lotes/' && opts?.method === 'POST') {
@@ -78,10 +89,8 @@ describe('Recepcion page (OT-first 2-step flow)', () => {
       </MemoryRouter>
     );
 
-    // Step 1: Open OT
+    // Step 1: Open OT with only cliente_id
     fireEvent.click(screen.getByRole('button', { name: /select cliente/i }));
-    fireEvent.click(screen.getByRole('button', { name: /select responsable de entrega/i }));
-    fireEvent.click(screen.getByRole('button', { name: /select operador/i }));
     fireEvent.click(screen.getByRole('button', { name: /abrir orden de trabajo/i }));
 
     // Step 2: Register Lote inside OT
@@ -89,9 +98,25 @@ describe('Recepcion page (OT-first 2-step flow)', () => {
       expect(screen.getByText(/Paso 2: Registrar Lote en OT-2026-010/i)).toBeInTheDocument();
     });
 
+    // Admin sees valor_por_quilate
+    expect(screen.getByPlaceholderText('Ej: 60000')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /select operador que recibe/i }));
+    fireEvent.click(screen.getByRole('button', { name: /select portador que entrega/i }));
+
     const numberInputs = document.querySelectorAll('input[type="number"]');
     fireEvent.change(numberInputs[0], { target: { value: '2' } });
     fireEvent.change(numberInputs[1], { target: { value: '5.5' } });
+    fireEvent.change(numberInputs[2], { target: { value: '75000' } });
+
+    // Upload optional photo
+    const fileInput = document.querySelector('input[type="file"]');
+    const file = new File(['img'], 'lote.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Vista previa del lote')).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /registrar lote/i }));
     fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
@@ -101,5 +126,49 @@ describe('Recepcion page (OT-first 2-step flow)', () => {
       expect(screen.getByText('101')).toBeInTheDocument();
       expect(screen.getByText('102')).toBeInTheDocument();
     });
+
+    const loteCall = fetchSpy.mock.calls.find(([url, opts]) => url === '/lotes/' && opts?.method === 'POST');
+    expect(loteCall).toBeDefined();
+    const sentBody = JSON.parse(loteCall[1].body);
+    expect(sentBody.responsable_id).toBe(1);
+    expect(sentBody.portador_id).toBe(1);
+    expect(sentBody.valor_por_quilate).toBe(75000);
+    expect(sentBody.foto_url).toBe('/uploads/lote_test.webp');
+  });
+
+  it('hides valor_por_quilate in Step 2 for non-Admin users', async () => {
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'operador', rol: 'Operador' },
+      isAdmin: false,
+    });
+
+    vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url.startsWith('/ordenes/?estado=Abierta')) {
+        return { ok: true, json: async () => [] };
+      }
+      if (url === '/ordenes/' && opts?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({ id: 'OT-2026-011', cliente_id: 1, estado: 'Abierta' }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    render(
+      <MemoryRouter>
+        <Recepcion />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /select cliente/i }));
+    fireEvent.click(screen.getByRole('button', { name: /abrir orden de trabajo/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Paso 2: Registrar Lote en OT-2026-011/i)).toBeInTheDocument();
+    });
+
+    expect(screen.queryByPlaceholderText('Ej: 60000')).not.toBeInTheDocument();
   });
 });

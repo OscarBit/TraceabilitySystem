@@ -1,0 +1,172 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import LoteViewer from './LoteViewer';
+import * as api from '../utils/api';
+import { useAuthStore } from '../store/useAuthStore';
+
+vi.mock('./DynamicActorSelect', () => ({
+  default: ({ label, onSelect }) => (
+    <div>
+      <label>{label}</label>
+      <button type="button" onClick={() => onSelect('5')}>
+        Select {label}
+      </button>
+    </div>
+  ),
+}));
+
+const baseLote = {
+  id: 'TRZ-2026-010',
+  orden_trabajo_id: 'OT-2026-010',
+  cliente_id: 1,
+  cliente_nombre: 'Esmeraldas SA',
+  portador_id: 5,
+  portador_nombre: 'Carlos Portador',
+  portador_cedula: '10101010',
+  tipo_piedra: 'Esmeralda',
+  calidad: 'Comercial_A',
+  cantidad_piedras: 10,
+  peso_total_ct: 50.0,
+  piedras_entregadas: 4,
+  quilates_entregados: 18.5,
+  estado_granel: 'Recibido',
+  is_active: 1,
+  fecha_registro: '2026-11-01T00:00:00Z',
+  valor_por_quilate: 60000,
+  total_facturar: 1110000,
+  ultima_nota: 'Última entrega parcial verificada',
+  qr_token: 'qr-tok-123',
+  piedras: [],
+  notas: [
+    {
+      id: 1,
+      lote_id: 'TRZ-2026-010',
+      autor_id: 2,
+      autor_nombre: 'Operador Uno',
+      entrega_id: null,
+      contenido: 'Nota inicial de proceso',
+      fecha_creacion: '2026-11-01T10:00:00Z',
+      fecha_actualizacion: '2026-11-01T10:00:00Z',
+    },
+  ],
+  entregas: [
+    {
+      id: 11,
+      lote_id: 'TRZ-2026-010',
+      portador_id: 5,
+      portador_nombre: 'Carlos Portador',
+      portador_cedula: '10101010',
+      piedras_entregadas: 4,
+      quilates_entregados: 18.5,
+      identidad_verificada: true,
+      notas: 'Última entrega parcial verificada',
+      fecha_entrega: '2026-11-02T12:00:00Z',
+    },
+  ],
+};
+
+describe('LoteViewer component (CR-2026-001)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    globalThis.alert = vi.fn();
+    window.print = vi.fn();
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'admin', rol: 'Administrador' },
+      isAdmin: true,
+    });
+  });
+
+  it('transitions to EnProceso, adds/edits notes, and prints Acta without financial values', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url === '/lotes/TRZ-2026-010' && !opts) {
+        return { ok: true, json: async () => baseLote };
+      }
+      if (url === '/lotes/TRZ-2026-010/estado' && opts?.method === 'PATCH') {
+        return { ok: true, json: async () => ({ ...baseLote, estado_granel: 'EnProceso' }) };
+      }
+      if (url === '/lotes/TRZ-2026-010/notas' && opts?.method === 'POST') {
+        return { ok: true, json: async () => ({ id: 2, contenido: 'Nueva nota' }) };
+      }
+      if (url === '/lotes/TRZ-2026-010/notas/1' && opts?.method === 'PUT') {
+        return { ok: true, json: async () => ({ id: 1, contenido: 'Nota editada' }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-010']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('TRZ-2026-010')).toBeInTheDocument();
+      expect(screen.getByText('Nota inicial de proceso')).toBeInTheDocument();
+    });
+
+    // Transition to EnProceso
+    fireEvent.click(screen.getByRole('button', { name: /Pasar a EnProceso/i }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/lotes/TRZ-2026-010/estado', expect.objectContaining({ method: 'PATCH' }));
+    });
+
+    // Add note
+    fireEvent.change(screen.getByPlaceholderText(/Agregar nota de proceso/i), {
+      target: { value: 'Nueva nota' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Agregar Nota/i }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/lotes/TRZ-2026-010/notas', expect.objectContaining({ method: 'POST' }));
+    });
+
+    // Edit process note
+    fireEvent.click(screen.getByRole('button', { name: /^Editar$/i }));
+    const editInput = screen.getByDisplayValue('Nota inicial de proceso');
+    fireEvent.change(editInput, { target: { value: 'Nota editada' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Guardar$/i }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/lotes/TRZ-2026-010/notas/1', expect.objectContaining({ method: 'PUT' }));
+    });
+
+    // Print Acta "Recibido a Satisfacción"
+    fireEvent.click(screen.getByRole('button', { name: /Imprimir Acta/i }));
+    const acta = await screen.findByTestId('acta-recibido-satisfaccion');
+    expect(acta).toHaveTextContent('Acta de Entrega — Recibido a Satisfacción');
+    expect(acta).toHaveTextContent('Carlos Portador');
+    expect(acta).toHaveTextContent('10101010');
+    expect(acta).toHaveTextContent('Cláusula de Deslinde de Responsabilidad');
+    expect(acta).not.toHaveTextContent('60000');
+    expect(acta).not.toHaveTextContent('1110000');
+  });
+
+  it('requires motivo_discrepancia when closing lote with fewer stones than received', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({ ok: true, json: async () => baseLote });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-010']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Registrar Entrega Parcial o Total')).toBeInTheDocument();
+    });
+
+    const piedrasInput = document.querySelector('input[type="number"][max="6"]');
+    const quilatesInput = document.querySelector('input[type="number"][step="0.01"]');
+    fireEvent.change(piedrasInput, { target: { value: '3' } });
+    fireEvent.change(quilatesInput, { target: { value: '10' } });
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]); // identidad_verificada
+    fireEvent.click(checkboxes[1]); // cerrar_lote
+
+    expect(screen.getByPlaceholderText(/Explica por qué se cierra con menos piedras/i)).toBeInTheDocument();
+  });
+});

@@ -1,18 +1,53 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
+import DynamicActorSelect from './DynamicActorSelect';
+
+const ESTADO_BADGE = {
+  Recibido: 'bg-yellow-900/50 text-yellow-300 border-yellow-500/40',
+  EnProceso: 'bg-blue-900/50 text-blue-300 border-blue-500/40',
+  Entregado: 'bg-emerald-900/50 text-emerald-300 border-emerald-500/40',
+};
 
 export default function LoteViewer() {
   const { id: loteId } = useParams();
   const navigate = useNavigate();
+  const isAdmin = useAuthStore((state) => state.isAdmin);
+
   const [lote, setLote] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [showAnularModal, setShowAnularModal] = useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const [isAnulando, setIsAnulando] = useState(false);
-  const isAdmin = useAuthStore((state) => state.isAdmin);
+
+  // Estado & Foto del Lote
+  const [isUpdatingEstado, setIsUpdatingEstado] = useState(false);
+  const [isUploadingLoteFoto, setIsUploadingLoteFoto] = useState(false);
+
+  // Notas del Lote
+  const [nuevaNota, setNuevaNota] = useState('');
+  const [isSavingNota, setIsSavingNota] = useState(false);
+  const [editingNotaId, setEditingNotaId] = useState(null);
+  const [editingNotaText, setEditingNotaText] = useState('');
+
+  // Entregas del Lote
+  const [piedrasEntregadas, setPiedrasEntregadas] = useState('');
+  const [quilatesEntregados, setQuilatesEntregados] = useState('');
+  const [entregaPortadorId, setEntregaPortadorId] = useState('');
+  const [identidadVerificada, setIdentidadVerificada] = useState(false);
+  const [entregaFotoUrl, setEntregaFotoUrl] = useState('');
+  const [isUploadingEntregaFoto, setIsUploadingEntregaFoto] = useState(false);
+  const [entregaNota, setEntregaNota] = useState('');
+  const [cerrarLote, setCerrarLote] = useState(false);
+  const [motivoDiscrepancia, setMotivoDiscrepancia] = useState('');
+  const [selectedPiedraIds, setSelectedPiedraIds] = useState([]);
+  const [isSavingEntrega, setIsSavingEntrega] = useState(false);
+
+  // Acta "Recibido a Satisfacción"
+  const [actaEntrega, setActaEntrega] = useState(null);
 
   useEffect(() => {
     fetchLote();
@@ -26,40 +61,249 @@ export default function LoteViewer() {
       if (res.ok) {
         const data = await res.json();
         setLote(data);
+        if (data.portador_id) {
+          setEntregaPortadorId((prev) => prev || String(data.portador_id));
+        }
       } else {
         const err = await res.json();
-        setErrorMsg(err.detail || "Error al cargar la información del lote");
+        setErrorMsg(err.detail || 'Error al cargar la información del lote');
       }
     } catch (e) {
       console.error(e);
-      setErrorMsg("Error de conexión con el servidor");
+      setErrorMsg('Error de conexión con el servidor');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleAnularLote = async () => {
-    if (!motivoAnulacion.trim()) {
-      alert("Debes escribir un motivo para anular el lote");
+  const uploadWebpImage = async (file) => {
+    const formPayload = new FormData();
+    formPayload.append('file', file);
+    const res = await fetchAuth('/upload/image', {
+      method: 'POST',
+      body: formPayload,
+    });
+    if (!res.ok) {
+      throw new Error('Error al subir la fotografía');
+    }
+    const data = await res.json();
+    return data.url;
+  };
+
+  const handlePasarEnProceso = async () => {
+    setIsUpdatingEstado(true);
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/estado`, {
+        method: 'PATCH',
+        body: JSON.stringify({ estado_granel: 'EnProceso' }),
+      });
+      if (res.ok) {
+        await fetchLote();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al actualizar el estado del lote');
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Error de conexión al actualizar estado');
+    } finally {
+      setIsUpdatingEstado(false);
+    }
+  };
+
+  const handleLoteFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingLoteFoto(true);
+    try {
+      const url = await uploadWebpImage(file);
+      const res = await fetchAuth(`/lotes/${loteId}/estado`, {
+        method: 'PATCH',
+        body: JSON.stringify({ foto_url: url }),
+      });
+      if (res.ok) {
+        await fetchLote();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al guardar la fotografía del lote');
+      }
+    } catch (err) {
+      console.error(err);
+      alert(err.message || 'Error de conexión al subir la fotografía');
+    } finally {
+      setIsUploadingLoteFoto(false);
+    }
+  };
+
+  const handleAgregarNota = async (e) => {
+    e.preventDefault();
+    if (!nuevaNota.trim()) return;
+    setIsSavingNota(true);
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/notas`, {
+        method: 'POST',
+        body: JSON.stringify({ contenido: nuevaNota.trim() }),
+      });
+      if (res.ok) {
+        setNuevaNota('');
+        await fetchLote();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al agregar nota');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión al agregar nota');
+    } finally {
+      setIsSavingNota(false);
+    }
+  };
+
+  const handleGuardarEdicionNota = async (notaId) => {
+    if (!editingNotaText.trim()) return;
+    setIsSavingNota(true);
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/notas/${notaId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ contenido: editingNotaText.trim() }),
+      });
+      if (res.ok) {
+        setEditingNotaId(null);
+        setEditingNotaText('');
+        await fetchLote();
+      } else {
+        const err = await res.json();
+        alert(err.detail || 'Error al editar nota');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión al editar nota');
+    } finally {
+      setIsSavingNota(false);
+    }
+  };
+
+  const handleEntregaFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingEntregaFoto(true);
+    try {
+      const url = await uploadWebpImage(file);
+      setEntregaFotoUrl(url);
+    } catch (err) {
+      console.error(err);
+      alert(err.message || 'Error de conexión al subir la fotografía');
+    } finally {
+      setIsUploadingEntregaFoto(false);
+    }
+  };
+
+  const togglePiedraSelection = (piedraId) => {
+    setSelectedPiedraIds((prev) =>
+      prev.includes(piedraId) ? prev.filter((id) => id !== piedraId) : [...prev, piedraId]
+    );
+  };
+
+  const handleRegistrarEntrega = async (e) => {
+    e.preventDefault();
+    const piedrasNum = parseInt(piedrasEntregadas, 10);
+    const quilatesNum = parseFloat(quilatesEntregados);
+
+    if (Number.isNaN(piedrasNum) || piedrasNum < 0) {
+      alert('Ingresa una cantidad válida de piedras entregadas');
       return;
     }
-    
+    if (Number.isNaN(quilatesNum) || quilatesNum <= 0) {
+      alert('Ingresa un peso válido en quilates entregados (> 0)');
+      return;
+    }
+    if (!entregaPortadorId) {
+      alert('Debes seleccionar el portador que retira');
+      return;
+    }
+    if (!identidadVerificada) {
+      alert('Debes confirmar la verificación de Cédula (CC) física del portador');
+      return;
+    }
+
+    const totalAcumuladoPiedras = (lote.piedras_entregadas || 0) + piedrasNum;
+    const requiereDiscrepancia = cerrarLote && totalAcumuladoPiedras < lote.cantidad_piedras;
+    if (requiereDiscrepancia && !motivoDiscrepancia.trim()) {
+      alert('Debes ingresar el motivo de discrepancia al cerrar el lote con menos piedras de las recibidas');
+      return;
+    }
+
+    setIsSavingEntrega(true);
+    try {
+      const payload = {
+        piedras_entregadas: piedrasNum,
+        quilates_entregados: quilatesNum,
+        portador_id: parseInt(entregaPortadorId, 10),
+        identidad_verificada: identidadVerificada,
+        foto_url: entregaFotoUrl || null,
+        notas: entregaNota.trim() || null,
+        cerrar_lote: cerrarLote,
+        motivo_discrepancia: requiereDiscrepancia ? motivoDiscrepancia.trim() : null,
+      };
+      if (lote.calidad === 'Fina' && selectedPiedraIds.length > 0) {
+        payload.piedra_ids = selectedPiedraIds;
+      }
+
+      const res = await fetchAuth(`/lotes/${loteId}/entregas`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setPiedrasEntregadas('');
+        setQuilatesEntregados('');
+        setIdentidadVerificada(false);
+        setEntregaFotoUrl('');
+        setEntregaNota('');
+        setCerrarLote(false);
+        setMotivoDiscrepancia('');
+        setSelectedPiedraIds([]);
+        await fetchLote();
+      } else {
+        const err = await res.json();
+        alert(typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail));
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión al registrar entrega');
+    } finally {
+      setIsSavingEntrega(false);
+    }
+  };
+
+  const handleImprimirActa = (entrega) => {
+    setActaEntrega(entrega);
+    setTimeout(() => {
+      window.print();
+    }, 50);
+  };
+
+  const handleAnularLote = async () => {
+    if (!motivoAnulacion.trim()) {
+      alert('Debes escribir un motivo para anular el lote');
+      return;
+    }
+
     setIsAnulando(true);
     try {
       const res = await fetchAuth(`/lotes/${loteId}/anular`, {
         method: 'POST',
-        body: JSON.stringify({ nota: motivoAnulacion })
+        body: JSON.stringify({ nota: motivoAnulacion }),
       });
       if (res.ok) {
         setShowAnularModal(false);
-        fetchLote(); // Reload the lote
+        fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || "Error al anular el lote");
+        alert(err.detail || 'Error al anular el lote');
       }
     } catch (e) {
       console.error(e);
-      alert("Error de conexión al anular el lote");
+      alert('Error de conexión al anular el lote');
     } finally {
       setIsAnulando(false);
     }
@@ -69,180 +313,618 @@ export default function LoteViewer() {
     return <div className="text-center text-gray-400 p-8">Cargando lote...</div>;
   }
 
+  const estadoActual = lote?.estado_granel || 'Recibido';
+  const esEditable = lote && lote.is_active !== 0 && estadoActual !== 'Entregado';
+  const piedrasRestantes = lote ? Math.max(0, (lote.cantidad_piedras || 0) - (lote.piedras_entregadas || 0)) : 0;
+  const quilatesRestantes = lote ? Math.max(0, Number(((lote.peso_total_ct || 0) - (lote.quilates_entregados || 0)).toFixed(2))) : 0;
+  const totalAcumuladoTrasEntrega = (lote?.piedras_entregadas || 0) + (parseInt(piedrasEntregadas || 0, 10) || 0);
+  const mostrarMotivoDiscrepancia = Boolean(cerrarLote && lote && totalAcumuladoTrasEntrega < lote.cantidad_piedras);
+
+  const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
+    ? import.meta.env.VITE_APP_URL
+    : window.location.origin;
+
   return (
-    <div className="w-full max-w-6xl mx-auto bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6">
-      
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold text-primary flex items-center gap-3">
-          <button onClick={() => navigate(-1)} className="text-sm px-3 py-1 bg-border rounded hover:bg-gray-700 transition cursor-pointer">Volver</button>
-          {errorMsg ? 'Error de Búsqueda' : (
-            <>Detalle del Lote: <span className="text-blue-400">{loteId}</span></>
-          )}
-        </h2>
-        <div className="flex items-center gap-3">
-          {lote && lote.orden_trabajo_id && (
-            <button
-              onClick={() => navigate(`/ordenes/${lote.orden_trabajo_id}`)}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
-            >
-              Orden de Trabajo ({lote.orden_trabajo_id})
-            </button>
-          )}
-          {isAdmin && lote && lote.is_active !== 0 && !errorMsg && (
-            <button 
-              onClick={() => setShowAnularModal(true)}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
-            >
-              Anular Lote
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="w-full max-w-6xl mx-auto flex flex-col gap-6">
+      {/* Vista Imprimible: Acta "Recibido a Satisfacción" (SIN valores financieros) */}
+      {actaEntrega && lote && (
+        <div className="bg-white text-black p-8 rounded-2xl border-2 border-black shadow-2xl space-y-6" data-testid="acta-recibido-satisfaccion">
+          <div className="flex justify-between items-center border-b-2 border-black pb-4 print:hidden">
+            <span className="text-sm font-semibold text-gray-700">Vista previa de Acta &ldquo;Recibido a Satisfacción&rdquo;</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 bg-blue-600 text-white font-bold rounded-lg cursor-pointer"
+              >
+                Imprimir Acta
+              </button>
+              <button
+                type="button"
+                onClick={() => setActaEntrega(null)}
+                className="px-4 py-2 bg-gray-700 text-white font-bold rounded-lg cursor-pointer"
+              >
+                Cerrar Vista
+              </button>
+            </div>
+          </div>
 
-      {errorMsg ? (
-        <div className="p-6 bg-red-900/20 border border-red-500/50 rounded-lg text-center">
-          <h3 className="text-xl font-bold text-red-400 mb-2">Lote no encontrado</h3>
-          <p className="text-gray-300">{errorMsg}</p>
-        </div>
-      ) : lote && (
-        <>
-          {lote.is_active === 0 && (
-            <div className="bg-red-900/30 border border-red-500 text-red-400 p-4 rounded-lg">
-              <h3 className="font-bold text-lg mb-1">Este lote está anulado</h3>
-              <p>Motivo: {lote.motivo_anulacion}</p>
-            </div>
-          )}
-
-          {/* Resumen del Lote */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
+          <div className="flex justify-between items-start gap-6 border-b border-gray-400 pb-4">
             <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Material / Calidad</p>
-              <p className="text-lg font-bold text-emerald-400">{lote.tipo_piedra || 'Esmeralda'} · {(lote.calidad || 'Fina').replace('_', ' ')}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Cant. Piedras</p>
-              <p className="text-lg font-bold text-white">{lote.cantidad_piedras}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Peso Total (ct)</p>
-              <p className="text-lg font-bold text-white">{lote.peso_total_ct}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Portador Autorizado</p>
-              <p className="text-sm font-bold text-amber-300">
-                {lote.portador_nombre ? `${lote.portador_nombre} (CC: ${lote.portador_cedula || 'S/C'})` : `Cliente #${lote.cliente_id}`}
+              <h2 className="text-2xl font-bold uppercase tracking-wide">Acta de Entrega — Recibido a Satisfacción</h2>
+              <p className="text-sm text-gray-700 mt-1">
+                Orden de Trabajo: <strong>{lote.orden_trabajo_id || '-'}</strong> · Lote: <strong className="font-mono">{lote.id}</strong>
+              </p>
+              <p className="text-sm text-gray-700">
+                Material: <strong>{lote.tipo_piedra || 'Esmeralda'}</strong> ({(lote.calidad || 'Fina').replace('_', ' ')})
               </p>
             </div>
-            <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wider">Fecha Registro</p>
-              <p className="text-lg font-bold text-white">{new Date(lote.fecha_registro).toLocaleDateString()}</p>
-            </div>
-          </div>
-
-          {lote.calidad && lote.calidad !== 'Fina' ? (
-            <div className="p-6 bg-blue-900/20 border border-blue-500/40 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-bold text-blue-300">Lote Comercial a Granel ({lote.calidad.replace('_', ' ')})</h3>
-                <p className="text-sm text-gray-300 mt-1">
-                  Estado actual: <strong className="text-white">{lote.estado_granel || 'Recibido'}</strong>. Este lote no tiene seguimiento individual por fases; su entrega, desglose opcional y reporte contable se gestionan directamente en la Orden de Trabajo.
-                </p>
-              </div>
-              {lote.orden_trabajo_id && (
-                <button
-                  onClick={() => navigate(`/ordenes/${lote.orden_trabajo_id}`)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-lg shrink-0 cursor-pointer"
-                >
-                  Gestionar en {lote.orden_trabajo_id}
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto border border-gray-700 rounded-xl mt-4">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-gray-800/80 text-gray-300 text-sm border-b border-gray-700">
-                  <th className="p-4 font-semibold">Código (ID)</th>
-                  <th className="p-4 font-semibold">Estado Actual</th>
-                  <th className="p-4 font-semibold">Peso (ct)</th>
-                  <th className="p-4 font-semibold">Tallador ID</th>
-                  <th className="p-4 font-semibold w-1/4">Forma de la Talla</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-700">
-                {lote.piedras.map(piedra => (
-                  <tr key={piedra.id} className="hover:bg-gray-800/30 transition-colors">
-                    <td className="p-4">
-                      <button 
-                        onClick={() => navigate(`/trazabilidad/${piedra.id}`)}
-                        className="text-blue-400 hover:text-blue-300 hover:underline font-mono cursor-pointer"
-                      >
-                        {piedra.id}
-                      </button>
-                    </td>
-                    <td className="p-4">
-                      <span className={`px-2 py-1 rounded text-xs font-semibold
-                        ${piedra.estado_actual === 'Ingreso' ? 'bg-gray-700 text-gray-300' : 
-                          piedra.estado_actual === 'Desbaste' ? 'bg-yellow-900/50 text-yellow-500' :
-                          piedra.estado_actual === 'Tallado' ? 'bg-blue-900/50 text-blue-400' :
-                          'bg-emerald-900/50 text-emerald-400'}`}
-                      >
-                        {piedra.estado_actual}
-                      </span>
-                    </td>
-                    <td className="p-4 text-gray-300">{piedra.peso_ct !== null ? piedra.peso_ct : '-'}</td>
-                    <td className="p-4 text-gray-300">{piedra.tallador_id !== null ? piedra.tallador_id : '-'}</td>
-                    <td className="p-4 text-gray-300">
-                      {piedra.plan_corte ? (
-                        <span className="px-3 py-1 bg-gray-800 rounded-md border border-gray-700 text-sm">
-                          {piedra.plan_corte}
-                        </span>
-                      ) : '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          )}
-        </>
-      )}
-
-      {/* Modal de Anulación */}
-      {showAnularModal && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-          <div className="bg-card border border-red-500/50 p-8 rounded-2xl shadow-2xl max-w-md w-full relative">
-            <h3 className="text-2xl font-bold text-red-400 mb-4">Anular Lote</h3>
-            <p className="text-gray-300 mb-4">¿Estás seguro de que deseas anular el lote <strong>{loteId}</strong>? Esta acción invalidará todas las piedras asociadas y no se puede deshacer.</p>
-            
-            <div className="mb-6">
-              <label className="text-sm font-semibold text-gray-300 block mb-2">Motivo de la anulación (Obligatorio)</label>
-              <textarea 
-                value={motivoAnulacion}
-                onChange={(e) => setMotivoAnulacion(e.target.value)}
-                placeholder="Ej: Error de digitación, producto defectuoso..."
-                className="w-full bg-input border border-border rounded-lg p-3 text-foreground focus:border-red-500 outline-none transition resize-none h-24"
+            <div className="p-2 border border-gray-400 rounded bg-white">
+              <QRCodeSVG
+                value={`${appBaseUrl}/lotes/${lote.id}${lote.qr_token ? `?token=${lote.qr_token}` : ''}`}
+                size={96}
               />
             </div>
+          </div>
 
-            <div className="flex gap-4">
-              <button 
-                onClick={() => setShowAnularModal(false)}
-                className="flex-1 py-3 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg transition"
-              >
-                Cancelar
-              </button>
-              <button 
-                onClick={handleAnularLote}
-                disabled={isAnulando || !motivoAnulacion.trim()}
-                className="flex-1 py-3 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-lg transition"
-              >
-                {isAnulando ? 'Anulando...' : 'Confirmar Anulación'}
-              </button>
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div className="p-3 border border-gray-300 rounded">
+              <p className="font-bold text-gray-700 uppercase text-xs mb-1">Cliente (Titular)</p>
+              <p className="font-semibold">{lote.cliente_nombre || `Cliente #${lote.cliente_id}`}</p>
             </div>
+            <div className="p-3 border border-gray-300 rounded">
+              <p className="font-bold text-gray-700 uppercase text-xs mb-1">Portador / Receptor Autorizado</p>
+              <p className="font-semibold">{actaEntrega.portador_nombre || lote.portador_nombre || `Portador #${actaEntrega.portador_id}`}</p>
+              <p className="text-xs text-gray-700">
+                Cédula (CC): <strong>{actaEntrega.portador_cedula || lote.portador_cedula || 'S/C'}</strong> ·{' '}
+                <span>{actaEntrega.identidad_verificada ? 'Identidad Verificada: Sí' : 'Identidad Verificada: No'}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4 text-sm border border-gray-300 rounded p-4">
+            <div>
+              <p className="text-xs text-gray-600 uppercase">Piedras Entregadas</p>
+              <p className="text-xl font-bold font-mono">{actaEntrega.piedras_entregadas}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-600 uppercase">Quilates Entregados (ct)</p>
+              <p className="text-xl font-bold font-mono">{actaEntrega.quilates_entregados} ct</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-600 uppercase">Fecha de Entrega</p>
+              <p className="text-base font-bold">
+                {actaEntrega.fecha_entrega ? new Date(actaEntrega.fecha_entrega).toLocaleString('es-CO') : new Date().toLocaleDateString('es-CO')}
+              </p>
+            </div>
+          </div>
+
+          {(actaEntrega.notas || lote.ultima_nota) && (
+            <div className="p-3 border border-gray-300 rounded text-sm">
+              <p className="text-xs font-bold uppercase text-gray-600 mb-1">Última Nota / Observaciones</p>
+              <p className="whitespace-pre-line">{actaEntrega.notas || lote.ultima_nota}</p>
+            </div>
+          )}
+
+          <div className="p-4 bg-gray-100 border border-gray-400 rounded text-xs leading-relaxed text-gray-800">
+            <strong>Cláusula de Deslinde de Responsabilidad:</strong> El portador autorizado arriba identificado declara haber recibido a entera satisfacción las piedras y quilates descritos en la presente acta, verificando físicamente su estado, talla y cantidad al momento de la entrega, eximiendo al taller de cualquier responsabilidad posterior por pérdida, daño o manipulación externa.
+          </div>
+
+          <div className="grid grid-cols-2 gap-8 pt-8 text-xs text-center">
+            <div className="border-t border-black pt-2">Firma quien Entrega (Taller)</div>
+            <div className="border-t border-black pt-2">Firma Portador (Recibido a Satisfacción) · CC</div>
           </div>
         </div>
       )}
+
+      {/* Contenido Principal del Lote */}
+      <div className={`w-full bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6 ${actaEntrega ? 'print:hidden' : ''}`}>
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-2xl font-bold text-primary flex items-center gap-3">
+            <button onClick={() => navigate(-1)} className="text-sm px-3 py-1 bg-border rounded hover:bg-gray-700 transition cursor-pointer">Volver</button>
+            {errorMsg ? 'Error de Búsqueda' : (
+              <>
+                Detalle del Lote: <span className="text-blue-400">{loteId}</span>
+                {lote && (
+                  <span className={`px-2.5 py-1 rounded text-xs font-bold border ${ESTADO_BADGE[estadoActual] || 'bg-gray-800 text-gray-300 border-gray-600'}`}>
+                    {estadoActual}
+                  </span>
+                )}
+              </>
+            )}
+          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            {lote && lote.is_active !== 0 && estadoActual === 'Recibido' && (
+              <button
+                type="button"
+                onClick={handlePasarEnProceso}
+                disabled={isUpdatingEstado}
+                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+              >
+                {isUpdatingEstado ? 'Actualizando...' : 'Pasar a EnProceso'}
+              </button>
+            )}
+            {lote && lote.orden_trabajo_id && (
+              <button
+                onClick={() => navigate(`/ordenes/${lote.orden_trabajo_id}`)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+              >
+                Orden de Trabajo ({lote.orden_trabajo_id})
+              </button>
+            )}
+            {isAdmin && lote && lote.is_active !== 0 && !errorMsg && (
+              <button
+                onClick={() => setShowAnularModal(true)}
+                className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+              >
+                Anular Lote
+              </button>
+            )}
+          </div>
+        </div>
+
+        {errorMsg ? (
+          <div className="p-6 bg-red-900/20 border border-red-500/50 rounded-lg text-center">
+            <h3 className="text-xl font-bold text-red-400 mb-2">Lote no encontrado</h3>
+            <p className="text-gray-300">{errorMsg}</p>
+          </div>
+        ) : lote && (
+          <>
+            {lote.is_active === 0 && (
+              <div className="bg-red-900/30 border border-red-500 text-red-400 p-4 rounded-lg">
+                <h3 className="font-bold text-lg mb-1">Este lote está anulado</h3>
+                <p>Motivo: {lote.motivo_anulacion}</p>
+              </div>
+            )}
+
+            {/* Resumen del Lote */}
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-4 p-4 bg-gray-800/30 rounded-lg border border-gray-700">
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Material / Calidad</p>
+                <p className="text-base font-bold text-emerald-400">{lote.tipo_piedra || 'Esmeralda'} · {(lote.calidad || 'Fina').replace('_', ' ')}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Piedras (Entreg./Total)</p>
+                <p className="text-lg font-bold text-white">{lote.piedras_entregadas ?? 0} / {lote.cantidad_piedras}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Quilates (Entreg./Total)</p>
+                <p className="text-lg font-bold text-white">{lote.quilates_entregados ?? 0} / {lote.peso_total_ct}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Estado del Lote</p>
+                <p className="text-lg font-bold text-blue-300">{estadoActual}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Portador Autorizado</p>
+                <p className="text-sm font-bold text-amber-300">
+                  {lote.portador_nombre ? `${lote.portador_nombre} (CC: ${lote.portador_cedula || 'S/C'})` : `Cliente #${lote.cliente_id}`}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Fecha Registro</p>
+                <p className="text-base font-bold text-white">{new Date(lote.fecha_registro).toLocaleDateString()}</p>
+              </div>
+            </div>
+
+            {lote.motivo_discrepancia && (
+              <div className="p-3 bg-amber-900/20 border border-amber-500/40 rounded-lg text-sm text-amber-200">
+                <strong>Motivo de Discrepancia al Cierre:</strong> {lote.motivo_discrepancia}
+              </div>
+            )}
+
+            {/* Fotografía del Lote (WebP vía /upload/image en cualquier estado no anulado) */}
+            {lote.is_active !== 0 && (
+              <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  {lote.foto_url ? (
+                    <img src={lote.foto_url} alt={`Fotografía del lote ${lote.id}`} className="w-20 h-20 object-cover rounded-lg border border-gray-600" />
+                  ) : (
+                    <div className="w-20 h-20 rounded-lg border border-dashed border-gray-600 flex items-center justify-center text-xs text-gray-400 text-center p-1">
+                      Sin foto
+                    </div>
+                  )}
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Fotografía del Lote (WebP)</h3>
+                    <p className="text-xs text-gray-400">Opcional · Puede cargarse o actualizarse en cualquier estado activo.</p>
+                  </div>
+                </div>
+                <label className={`px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold rounded-lg cursor-pointer ${isUploadingLoteFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {isUploadingLoteFoto ? 'Subiendo...' : (lote.foto_url ? 'Actualizar Fotografía' : 'Subir Fotografía')}
+                  <input type="file" accept="image/*" className="hidden" onChange={handleLoteFotoUpload} disabled={isUploadingLoteFoto} />
+                </label>
+              </div>
+            )}
+
+            {/* Piedras (Fina) o Banner Comercial */}
+            {lote.calidad && lote.calidad !== 'Fina' ? (
+              <div className="p-5 bg-blue-900/20 border border-blue-500/40 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold text-blue-300">Lote Comercial a Granel ({lote.calidad.replace('_', ' ')})</h3>
+                  <p className="text-sm text-gray-300 mt-1">
+                    Estado actual: <strong className="text-white">{estadoActual}</strong>. Registra notas de proceso y entregas parciales o totales directamente abajo.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-gray-700 rounded-xl">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-gray-800/80 text-gray-300 text-sm border-b border-gray-700">
+                      <th className="p-4 font-semibold">Código (ID)</th>
+                      <th className="p-4 font-semibold">Estado Actual</th>
+                      <th className="p-4 font-semibold">Peso (ct)</th>
+                      <th className="p-4 font-semibold">Tallador ID</th>
+                      <th className="p-4 font-semibold w-1/4">Forma de la Talla</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-700">
+                    {(lote.piedras || []).map((piedra) => (
+                      <tr key={piedra.id} className="hover:bg-gray-800/30 transition-colors">
+                        <td className="p-4">
+                          <button
+                            onClick={() => navigate(`/trazabilidad/${piedra.id}`)}
+                            className="text-blue-400 hover:text-blue-300 hover:underline font-mono cursor-pointer"
+                          >
+                            {piedra.id}
+                          </button>
+                        </td>
+                        <td className="p-4">
+                          <span className={`px-2 py-1 rounded text-xs font-semibold
+                            ${piedra.estado_actual === 'Ingreso' ? 'bg-gray-700 text-gray-300' :
+                              piedra.estado_actual === 'Desbaste' ? 'bg-yellow-900/50 text-yellow-500' :
+                              piedra.estado_actual === 'Tallado' ? 'bg-blue-900/50 text-blue-400' :
+                              'bg-emerald-900/50 text-emerald-400'}`}
+                          >
+                            {piedra.estado_actual}
+                          </span>
+                        </td>
+                        <td className="p-4 text-gray-300">{piedra.peso_ct !== null ? piedra.peso_ct : '-'}</td>
+                        <td className="p-4 text-gray-300">{piedra.tallador_id !== null ? piedra.tallador_id : '-'}</td>
+                        <td className="p-4 text-gray-300">
+                          {piedra.plan_corte ? (
+                            <span className="px-3 py-1 bg-gray-800 rounded-md border border-gray-700 text-sm">
+                              {piedra.plan_corte}
+                            </span>
+                          ) : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Sección: Notas del Lote */}
+            <div className="border border-gray-700 rounded-xl p-5 bg-gray-900/30 space-y-4">
+              <h3 className="text-lg font-bold text-white">Notas del Lote</h3>
+
+              {lote.ultima_nota && (
+                <div className="p-3 bg-emerald-900/20 border border-emerald-500/40 rounded-lg">
+                  <p className="text-xs font-bold uppercase text-emerald-400 mb-1">Última Nota</p>
+                  <p className="text-sm text-white whitespace-pre-line">{lote.ultima_nota}</p>
+                </div>
+              )}
+
+              {esEditable && (
+                <form onSubmit={handleAgregarNota} className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Agregar nota de proceso..."
+                    value={nuevaNota}
+                    onChange={(e) => setNuevaNota(e.target.value)}
+                    className="flex-1 p-2.5 bg-input border border-border rounded-lg text-foreground text-sm outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSavingNota || !nuevaNota.trim()}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-lg text-sm cursor-pointer"
+                  >
+                    Agregar Nota
+                  </button>
+                </form>
+              )}
+
+              {(lote.notas || []).length > 0 ? (
+                <div className="space-y-2">
+                  {lote.notas.map((nota) => (
+                    <div key={nota.id} className="p-3 bg-gray-800/40 border border-gray-700 rounded-lg text-sm space-y-2">
+                      <div className="flex justify-between items-center text-xs text-gray-400">
+                        <span>
+                          {nota.autor_nombre || `Usuario #${nota.autor_id}`}
+                          {nota.entrega_id ? ' · Nota de Entrega' : ' · Nota de Proceso'}
+                        </span>
+                        <span>{new Date(nota.fecha_creacion).toLocaleString('es-CO')}</span>
+                      </div>
+
+                      {editingNotaId === nota.id ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={editingNotaText}
+                            onChange={(e) => setEditingNotaText(e.target.value)}
+                            className="flex-1 p-2 bg-input border border-border rounded text-foreground text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleGuardarEdicionNota(nota.id)}
+                            disabled={isSavingNota}
+                            className="px-3 py-1 bg-emerald-600 text-white rounded text-xs font-bold cursor-pointer"
+                          >
+                            Guardar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingNotaId(null)}
+                            className="px-3 py-1 bg-gray-700 text-white rounded text-xs font-bold cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex justify-between items-start gap-2">
+                          <p className="text-gray-200 whitespace-pre-line">{nota.contenido}</p>
+                          {esEditable && nota.entrega_id == null && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNotaId(nota.id);
+                                setEditingNotaText(nota.contenido);
+                              }}
+                              className="text-xs text-blue-400 hover:underline shrink-0 cursor-pointer"
+                            >
+                              Editar
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400">No hay notas registradas aún.</p>
+              )}
+            </div>
+
+            {/* Sección: Entregas del Lote */}
+            <div className="border border-gray-700 rounded-xl p-5 bg-gray-900/30 space-y-5">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <h3 className="text-lg font-bold text-white">Entregas del Lote</h3>
+                <span className="text-xs text-gray-400">
+                  Pendiente por entregar: <strong className="text-white">{piedrasRestantes} piedras</strong> · <strong className="text-white">{quilatesRestantes} ct</strong>
+                </span>
+              </div>
+
+              {esEditable && (
+                <form onSubmit={handleRegistrarEntrega} className="p-4 bg-gray-800/40 border border-gray-700 rounded-xl space-y-4">
+                  <h4 className="text-sm font-bold text-emerald-400">Registrar Entrega Parcial o Total</h4>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300">Piedras Entregadas (Máx {piedrasRestantes}) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={piedrasRestantes}
+                        required
+                        value={piedrasEntregadas}
+                        onChange={(e) => setPiedrasEntregadas(e.target.value)}
+                        className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300">Quilates Entregados (Máx {quilatesRestantes} ct) *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max={quilatesRestantes}
+                        required
+                        value={quilatesEntregados}
+                        onChange={(e) => setQuilatesEntregados(e.target.value)}
+                        className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground text-sm"
+                      />
+                    </div>
+                    <div>
+                      {isAdmin ? (
+                        <DynamicActorSelect
+                          label="Portador que Retira"
+                          role="Portador"
+                          value={entregaPortadorId}
+                          onSelect={setEntregaPortadorId}
+                        />
+                      ) : (
+                        <div>
+                          <label className="text-xs font-semibold text-gray-300">Portador Autorizado *</label>
+                          <select
+                            required
+                            value={entregaPortadorId}
+                            onChange={(e) => setEntregaPortadorId(e.target.value)}
+                            className="w-full mt-1 p-2.5 bg-input border border-border rounded text-foreground text-sm"
+                          >
+                            <option value="">-- Seleccionar Portador --</option>
+                            {lote.portador_id && (
+                              <option value={lote.portador_id}>
+                                {lote.portador_nombre || `Portador #${lote.portador_id}`} (CC: {lote.portador_cedula || 'S/C'})
+                              </option>
+                            )}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {lote.calidad === 'Fina' && (lote.piedras || []).some((p) => p.estado_actual !== 'Entregado') && (
+                    <div>
+                      <p className="text-xs font-semibold text-gray-300 mb-2">Seleccionar Piedras a Entregar (Opcional · Fina)</p>
+                      <div className="flex flex-wrap gap-2">
+                        {lote.piedras
+                          .filter((p) => p.estado_actual !== 'Entregado')
+                          .map((p) => (
+                            <label key={p.id} className="flex items-center gap-1.5 px-2.5 py-1 bg-gray-900 border border-gray-700 rounded text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={selectedPiedraIds.includes(p.id)}
+                                onChange={() => togglePiedraSelection(p.id)}
+                              />
+                              <span className="font-mono">{p.id}</span>
+                            </label>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300">Nota de Entrega (Opcional)</label>
+                      <textarea
+                        rows="2"
+                        placeholder="Observaciones de esta entrega..."
+                        value={entregaNota}
+                        onChange={(e) => setEntregaNota(e.target.value)}
+                        className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground text-sm resize-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Fotografía de Entrega (Opcional · WebP)</label>
+                      <div className="flex items-center gap-3">
+                        <label className={`px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingEntregaFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                          {isUploadingEntregaFoto ? 'Subiendo...' : (entregaFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
+                          <input type="file" accept="image/*" className="hidden" onChange={handleEntregaFotoUpload} disabled={isUploadingEntregaFoto} />
+                        </label>
+                        {entregaFotoUrl && (
+                          <img src={entregaFotoUrl} alt="Foto de entrega" className="w-12 h-12 object-cover rounded border border-gray-600" />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-sm text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={identidadVerificada}
+                        onChange={(e) => setIdentidadVerificada(e.target.checked)}
+                        className="w-4 h-4 accent-emerald-500"
+                      />
+                      <span>Confirmo que verifiqué la Cédula (CC) física del Portador (identidad_verificada)</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cerrarLote}
+                        onChange={(e) => setCerrarLote(e.target.checked)}
+                        className="w-4 h-4 accent-blue-500"
+                      />
+                      <span>Cerrar lote con esta entrega (marcar como Entregado)</span>
+                    </label>
+                  </div>
+
+                  {mostrarMotivoDiscrepancia && (
+                    <div>
+                      <label className="text-xs font-semibold text-amber-300 block mb-1">
+                        Motivo de Discrepancia (Obligatorio al cerrar con menos piedras de las recibidas) *
+                      </label>
+                      <textarea
+                        rows="2"
+                        required
+                        placeholder="Explica por qué se cierra con menos piedras..."
+                        value={motivoDiscrepancia}
+                        onChange={(e) => setMotivoDiscrepancia(e.target.value)}
+                        className="w-full p-2 bg-input border border-amber-500/60 rounded text-foreground text-sm resize-none"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isSavingEntrega || isUploadingEntregaFoto}
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-sm cursor-pointer"
+                  >
+                    {isSavingEntrega ? 'Registrando Entrega...' : 'Registrar Entrega'}
+                  </button>
+                </form>
+              )}
+
+              {(lote.entregas || []).length > 0 ? (
+                <div className="space-y-3">
+                  {lote.entregas.map((ent, idx) => (
+                    <div key={ent.id || idx} className="p-4 bg-gray-800/40 border border-gray-700 rounded-lg flex flex-wrap justify-between items-center gap-4">
+                      <div className="space-y-1 text-sm">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-white">Entrega #{idx + 1}</span>
+                          <span className="text-xs text-gray-400">
+                            {ent.fecha_entrega ? new Date(ent.fecha_entrega).toLocaleString('es-CO') : ''}
+                          </span>
+                          {ent.identidad_verificada && (
+                            <span className="px-2 py-0.5 bg-emerald-900/50 text-emerald-300 text-xs rounded">CC Verificada</span>
+                          )}
+                        </div>
+                        <p className="text-gray-300">
+                          <strong>{ent.piedras_entregadas}</strong> piedras · <strong>{ent.quilates_entregados} ct</strong> · Portador: {ent.portador_nombre || `#${ent.portador_id}`} {ent.portador_cedula ? `(CC: ${ent.portador_cedula})` : ''}
+                        </p>
+                        {ent.notas && <p className="text-xs text-gray-400">Nota: {ent.notas}</p>}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {ent.foto_url && (
+                          <img src={ent.foto_url} alt={`Entrega ${idx + 1}`} className="w-12 h-12 object-cover rounded border border-gray-600" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleImprimirActa(ent)}
+                          className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                        >
+                          Imprimir Acta &ldquo;Recibido a Satisfacción&rdquo;
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400">No se han registrado entregas para este lote.</p>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Modal de Anulación */}
+        {showAnularModal && (
+          <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+            <div className="bg-card border border-red-500/50 p-8 rounded-2xl shadow-2xl max-w-md w-full relative">
+              <h3 className="text-2xl font-bold text-red-400 mb-4">Anular Lote</h3>
+              <p className="text-gray-300 mb-4">¿Estás seguro de que deseas anular el lote <strong>{loteId}</strong>? Esta acción invalidará todas las piedras asociadas y no se puede deshacer.</p>
+
+              <div className="mb-6">
+                <label className="text-sm font-semibold text-gray-300 block mb-2">Motivo de la anulación (Obligatorio)</label>
+                <textarea
+                  value={motivoAnulacion}
+                  onChange={(e) => setMotivoAnulacion(e.target.value)}
+                  placeholder="Ej: Error de digitación, producto defectuoso..."
+                  className="w-full bg-input border border-border rounded-lg p-3 text-foreground focus:border-red-500 outline-none transition resize-none h-24"
+                />
+              </div>
+
+              <div className="flex gap-4">
+                <button
+                  onClick={() => setShowAnularModal(false)}
+                  className="flex-1 py-3 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleAnularLote}
+                  disabled={isAnulando || !motivoAnulacion.trim()}
+                  className="flex-1 py-3 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold rounded-lg transition"
+                >
+                  {isAnulando ? 'Anulando...' : 'Confirmar Anulación'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

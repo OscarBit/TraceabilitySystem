@@ -3,27 +3,31 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import DynamicActorSelect from '../components/DynamicActorSelect';
 import { fetchAuth } from '../utils/api';
+import { useAuthStore } from '../store/useAuthStore';
 
 export default function Recepcion() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const ordenIdParam = searchParams.get('orden_id');
+  const isAdmin = useAuthStore((state) => state.isAdmin);
 
   const [ordenActiva, setOrdenActiva] = useState(null);
   const [ordenesAbiertas, setOrdenesAbiertas] = useState([]);
 
-  // Paso 1: Datos de la Orden de Trabajo
+  // Paso 1: Datos de la Orden de Trabajo (solo cliente_id obligatorio)
   const [clienteId, setClienteId] = useState('');
-  const [responsableId, setResponsableId] = useState('');
-  const [portadorId, setPortadorId] = useState('');
   const [rucom, setRucom] = useState('');
-  const [valorPorQuilate, setValorPorQuilate] = useState('');
   const [notasRecepcion, setNotasRecepcion] = useState('');
   const [isCreatingCliente, setIsCreatingCliente] = useState(false);
-  const [isCreatingOperador, setIsCreatingOperador] = useState(false);
-  const [isCreatingPortador, setIsCreatingPortador] = useState(false);
 
   // Paso 2: Datos del Lote dentro de la OT
+  const [responsableId, setResponsableId] = useState('');
+  const [portadorId, setPortadorId] = useState('');
+  const [valorPorQuilate, setValorPorQuilate] = useState('');
+  const [fotoUrl, setFotoUrl] = useState('');
+  const [isUploadingFoto, setIsUploadingFoto] = useState(false);
+  const [isCreatingOperador, setIsCreatingOperador] = useState(false);
+  const [isCreatingPortador, setIsCreatingPortador] = useState(false);
   const [cantidadPiedras, setCantidadPiedras] = useState(1);
   const [pesoTotal, setPesoTotal] = useState('');
   const [tipoPiedra, setTipoPiedra] = useState('Esmeralda');
@@ -59,12 +63,8 @@ export default function Recepcion() {
   }, [ordenIdParam]);
 
   const handleCrearOrden = async () => {
-    const missing = [];
-    if (!clienteId) missing.push('Cliente (Dueño)');
-    if (!portadorId) missing.push('Responsable de Entrega / Retiro (Portador con CC)');
-    if (!responsableId) missing.push('Operador que Recibe');
-    if (missing.length > 0) {
-      alert(`Error al abrir OT: Faltan los siguientes datos obligatorios:\n\n- ${missing.join('\n- ')}`);
+    if (!clienteId) {
+      alert('Error al abrir OT: Faltan los siguientes datos obligatorios:\n\n- Cliente (Dueño)');
       return;
     }
 
@@ -74,10 +74,7 @@ export default function Recepcion() {
         method: 'POST',
         body: JSON.stringify({
           cliente_id: parseInt(clienteId, 10),
-          responsable_recepcion_id: parseInt(responsableId, 10),
-          portador_id: parseInt(portadorId, 10),
           rucom: rucom.trim() || null,
-          valor_por_quilate: valorPorQuilate ? parseFloat(valorPorQuilate) : null,
           notas_recepcion: notasRecepcion.trim() || null,
         }),
       });
@@ -85,7 +82,8 @@ export default function Recepcion() {
         const ot = await res.json();
         setOrdenActiva(ot);
       } else {
-        alert('Error al abrir la Orden de Trabajo');
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || 'Error al abrir la Orden de Trabajo');
       }
     } catch (e) {
       console.error(e);
@@ -95,9 +93,35 @@ export default function Recepcion() {
     }
   };
 
+  const handleFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingFoto(true);
+    const formPayload = new FormData();
+    formPayload.append('file', file);
+    try {
+      const res = await fetchAuth('/upload/image', {
+        method: 'POST',
+        body: formPayload,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFotoUrl(data.url);
+      } else {
+        alert('Error al subir la fotografía del lote');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión al subir la imagen');
+    } finally {
+      setIsUploadingFoto(false);
+    }
+  };
+
   const handleRegistrarLote = () => {
     const missingFields = [];
-    if (!portadorId) missingFields.push('Portador / Responsable de Entrega y Retiro');
+    if (!responsableId) missingFields.push('Operador que Recibe');
+    if (!portadorId) missingFields.push('Portador que Entrega (con CC)');
     if (cantidadPiedras < 1) missingFields.push('Cantidad de Piedras válida');
     if (!pesoTotal || parseFloat(pesoTotal) <= 0) missingFields.push('Peso Total Estimado (> 0)');
     if (missingFields.length > 0) {
@@ -111,18 +135,26 @@ export default function Recepcion() {
     setShowConfirmModal(false);
     setIsSubmitting(true);
     try {
+      const payload = {
+        orden_trabajo_id: ordenActiva.id,
+        cliente_id: ordenActiva.cliente_id || parseInt(clienteId, 10),
+        responsable_id: parseInt(responsableId, 10),
+        portador_id: parseInt(portadorId, 10),
+        cantidad_piedras: parseInt(cantidadPiedras, 10),
+        peso_total_ct: parseFloat(pesoTotal),
+        tipo_piedra: tipoPiedra.trim() || 'Esmeralda',
+        calidad,
+      };
+      if (isAdmin && valorPorQuilate !== '' && valorPorQuilate != null) {
+        payload.valor_por_quilate = parseFloat(valorPorQuilate);
+      }
+      if (fotoUrl) {
+        payload.foto_url = fotoUrl;
+      }
+
       const res = await fetchAuth('/lotes/', {
         method: 'POST',
-        body: JSON.stringify({
-          orden_trabajo_id: ordenActiva.id,
-          cliente_id: ordenActiva.cliente_id || parseInt(clienteId, 10),
-          responsable_id: ordenActiva.responsable_recepcion_id || parseInt(responsableId, 10),
-          portador_id: parseInt(portadorId, 10),
-          cantidad_piedras: parseInt(cantidadPiedras, 10),
-          peso_total_ct: parseFloat(pesoTotal),
-          tipo_piedra: tipoPiedra.trim() || 'Esmeralda',
-          calidad,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -144,6 +176,8 @@ export default function Recepcion() {
     setLoteGenerado(null);
     setCantidadPiedras(1);
     setPesoTotal('');
+    setValorPorQuilate('');
+    setFotoUrl('');
   };
 
   if (loteGenerado) {
@@ -248,30 +282,10 @@ export default function Recepcion() {
             onSelect={setClienteId}
             onIsCreatingChange={setIsCreatingCliente}
           />
-          <DynamicActorSelect
-            label="Responsable de Entrega / Retiro (Portador con CC)"
-            role="Portador"
-            value={portadorId}
-            onSelect={setPortadorId}
-            onIsCreatingChange={setIsCreatingPortador}
-          />
-          <DynamicActorSelect
-            label="Operador que Recibe (Taller)"
-            role="Operador"
-            value={responsableId}
-            onSelect={setResponsableId}
-            onIsCreatingChange={setIsCreatingOperador}
-          />
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-semibold text-gray-300">RUCOM (Opcional · Propio de esta OT)</label>
-              <input type="text" placeholder="Ej: RUCOM-987654321" value={rucom} onChange={(e) => setRucom(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
-            </div>
-            <div>
-              <label className="text-sm font-semibold text-gray-300">Valor por Quilate COP (Opcional)</label>
-              <input type="number" step="100" min="0" placeholder="Ej: 60000" value={valorPorQuilate} onChange={(e) => setValorPorQuilate(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
-            </div>
+          <div>
+            <label className="text-sm font-semibold text-gray-300">RUCOM (Opcional · Propio de esta OT)</label>
+            <input type="text" placeholder="Ej: RUCOM-987654321" value={rucom} onChange={(e) => setRucom(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
           </div>
 
           <div>
@@ -289,6 +303,13 @@ export default function Recepcion() {
         </div>
       ) : (
         <div className="space-y-6">
+          <DynamicActorSelect
+            label="Operador que Recibe (Equipo)"
+            role="Operador"
+            value={responsableId}
+            onSelect={setResponsableId}
+            onIsCreatingChange={setIsCreatingOperador}
+          />
           <DynamicActorSelect
             label="Portador que Entrega este Lote (Autorizado para Retiro)"
             role="Portador"
@@ -328,6 +349,37 @@ export default function Recepcion() {
             </div>
           </div>
 
+          {isAdmin && (
+            <div>
+              <label className="text-sm font-semibold text-gray-300">Valor por Quilate COP (Opcional · Solo Admin)</label>
+              <input
+                type="number"
+                step="100"
+                min="0"
+                placeholder="Ej: 60000"
+                value={valorPorQuilate}
+                onChange={(e) => setValorPorQuilate(e.target.value)}
+                className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="text-sm font-semibold text-gray-300 block mb-2">Fotografía del Lote (Opcional · WebP)</label>
+            <div className="flex items-center gap-4">
+              <label className={`px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-gray-200 hover:bg-gray-700 cursor-pointer ${isUploadingFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                {isUploadingFoto ? 'Subiendo...' : (fotoUrl ? 'Cambiar Fotografía' : 'Subir Fotografía')}
+                <input type="file" accept="image/*" className="hidden" onChange={handleFotoUpload} disabled={isUploadingFoto} />
+              </label>
+              {fotoUrl && (
+                <div className="flex items-center gap-2">
+                  <img src={fotoUrl} alt="Vista previa del lote" className="w-12 h-12 object-cover rounded border border-gray-600" />
+                  <button type="button" onClick={() => setFotoUrl('')} className="text-xs text-red-400 hover:underline cursor-pointer">Quitar</button>
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="flex gap-3">
             <button
               type="button"
@@ -338,7 +390,7 @@ export default function Recepcion() {
             </button>
             <button
               onClick={handleRegistrarLote}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isCreatingActors || isUploadingFoto}
               className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-lg transition shadow-lg shadow-blue-500/20 cursor-pointer"
             >
               {isSubmitting ? 'Registrando...' : 'Registrar Lote y Generar QRs'}

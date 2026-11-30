@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
@@ -106,14 +107,19 @@ export default function OrdenTrabajoViewer() {
 
   const handleCerrarOrden = async (e) => {
     e.preventDefault();
+    const activeLotes = (ot?.lotes || []).filter((l) => l.is_active !== 0);
+    const pendingLotes = activeLotes.filter((l) => l.estado_granel !== 'Entregado');
+    if (activeLotes.length === 0 || pendingLotes.length > 0) {
+      alert('No se puede cerrar la Orden de Trabajo: todos los lotes activos deben estar en estado Entregado.');
+      return;
+    }
+
     setIsSaving(true);
     try {
       const payload = {
         responsable_entrega_id: toIntOrNull(form.responsable_entrega_id),
         identidad_verificada: identidadVerificada,
         rucom: form.rucom.trim() || null,
-        quilates_entregados: parseFloat(form.quilates_entregados),
-        piedras_entregadas: parseInt(form.piedras_entregadas, 10),
         piedras_aceite_resina_no_endurecida: toIntOrNull(form.piedras_aceite_resina_no_endurecida),
         quilates_aceite_resina_no_endurecida: toFloatOrNull(form.quilates_aceite_resina_no_endurecida),
         piedras_resina_endurecida: toIntOrNull(form.piedras_resina_endurecida),
@@ -276,29 +282,109 @@ export default function OrdenTrabajoViewer() {
         </div>
       </div>
 
-      {/* Lotes vinculados a esta Orden de Trabajo (1:N) y Portadores Autorizados */}
+      {/* Tabla de Lotes Vinculados (1:N) */}
       {ot.lotes && ot.lotes.length > 0 && (
-        <div className="border border-gray-700 rounded-xl p-4 bg-gray-900/30 print:hidden space-y-2">
-          <h3 className="text-sm font-bold text-gray-300">Lotes Vinculados ({ot.lotes.length}) y Autorizados para Retiro</h3>
-          <div className="flex flex-wrap gap-2">
-            {ot.lotes.map((l) => (
-              <button
-                key={l.id}
-                onClick={() => navigate(`/lotes/${l.id}`)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono border cursor-pointer transition ${
-                  l.is_active === 0
-                    ? 'border-red-500/40 text-red-400 bg-red-900/20'
-                    : 'border-blue-500/40 text-blue-300 bg-blue-900/20 hover:bg-blue-900/40'
-                }`}
-              >
-                {l.id} · {l.tipo_piedra} ({l.calidad.replace('_', ' ')}) · {l.peso_total_ct} ct
-                {l.portador_nombre ? ` · Autorizado: ${l.portador_nombre} (${l.portador_cedula || 'S/C'})` : ''}
-                {l.is_active === 0 ? ' [Anulado]' : ''}
-              </button>
-            ))}
+        <div className="border border-gray-700 rounded-xl p-4 bg-gray-900/30 print:hidden space-y-3">
+          <h3 className="text-sm font-bold text-gray-300">Lotes Asociados ({ot.lotes.length})</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-gray-800/80 text-gray-300 border-b border-gray-700">
+                  <th className="p-2.5 font-semibold">Lote</th>
+                  <th className="p-2.5 font-semibold">Material / Calidad</th>
+                  <th className="p-2.5 font-semibold">Estado</th>
+                  <th className="p-2.5 font-semibold">Piedras (Entreg./Total)</th>
+                  <th className="p-2.5 font-semibold">Quilates (Entreg./Total)</th>
+                  <th className="p-2.5 font-semibold">Portador</th>
+                  {isAdmin && (
+                    <>
+                      <th className="p-2.5 font-semibold text-right">Valor / ct</th>
+                      <th className="p-2.5 font-semibold text-right">Total Lote</th>
+                    </>
+                  )}
+                  <th className="p-2.5 font-semibold">Última Nota</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-700">
+                {ot.lotes.map((l) => (
+                  <tr key={l.id} className={l.is_active === 0 ? 'opacity-60 bg-red-950/20' : 'hover:bg-gray-800/30'}>
+                    <td className="p-2.5 font-mono">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/lotes/${l.id}`)}
+                        className="text-blue-400 hover:underline font-bold cursor-pointer"
+                      >
+                        {l.id}
+                      </button>
+                      {l.is_active === 0 && <span className="ml-1 text-red-400">[Anulado]</span>}
+                    </td>
+                    <td className="p-2.5">{l.tipo_piedra} ({(l.calidad || '').replace('_', ' ')})</td>
+                    <td className="p-2.5">
+                      <span className={`px-2 py-0.5 rounded font-semibold ${
+                        l.estado_granel === 'Entregado' ? 'bg-emerald-900/50 text-emerald-300' :
+                        l.estado_granel === 'EnProceso' ? 'bg-blue-900/50 text-blue-300' :
+                        'bg-yellow-900/50 text-yellow-300'
+                      }`}>
+                        {l.estado_granel || 'Recibido'}
+                      </span>
+                    </td>
+                    <td className="p-2.5 font-mono">{l.piedras_entregadas ?? 0} / {l.cantidad_piedras}</td>
+                    <td className="p-2.5 font-mono">{l.quilates_entregados ?? 0} / {l.peso_total_ct} ct</td>
+                    <td className="p-2.5">
+                      {l.portador_nombre ? `${l.portador_nombre} (${l.portador_cedula || 'S/C'})` : '-'}
+                    </td>
+                    {isAdmin && (
+                      <>
+                        <td className="p-2.5 text-right font-mono">{formatCOP(l.valor_por_quilate)}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-400">{formatCOP(l.total_facturar)}</td>
+                      </>
+                    )}
+                    <td className="p-2.5 text-gray-300 max-w-xs truncate" title={l.ultima_nota || ''}>
+                      {l.ultima_nota || '-'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
+
+      {/* Códigos QR de Lotes */}
+      {ot.lotes && ot.lotes.some((l) => l.is_active !== 0) && (() => {
+        const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
+          ? import.meta.env.VITE_APP_URL
+          : window.location.origin;
+        const activeLotes = ot.lotes.filter((l) => l.is_active !== 0);
+        return (
+          <div className="border border-gray-700 print:border-black rounded-xl p-4 bg-gray-900/30 print:bg-white print:text-black space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-gray-300 print:text-black">Códigos QR de Lotes ({activeLotes.length})</h3>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer print:hidden"
+              >
+                Reimprimir QRs
+              </button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {activeLotes.map((l) => (
+                <div key={l.id} className="border border-gray-700 print:border-gray-400 rounded-lg p-3 flex flex-col items-center gap-2 bg-gray-800/40 print:bg-white">
+                  <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{l.id}</span>
+                  <div className="p-2 bg-white rounded">
+                    <QRCodeSVG
+                      value={`${appBaseUrl}/lotes/${l.id}${l.qr_token ? `?token=${l.qr_token}` : ''}`}
+                      size={90}
+                    />
+                  </div>
+                  <span className="text-[11px] text-gray-400 print:text-gray-700">{l.estado_granel || 'Recibido'} · {l.tipo_piedra}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Reporte Contable ("Detalles Facturación") */}
       <div className="border border-gray-700 print:border-black rounded-xl overflow-hidden bg-background/40 print:bg-white print:text-black">
@@ -352,115 +438,177 @@ export default function OrdenTrabajoViewer() {
             {ot.nota_figuras && <p className="whitespace-pre-line">{ot.nota_figuras}</p>}
           </div>
         )}
+
+        {/* Tabla estilo factura desglosada por ítem (Lote 1, Lote 2, ...) */}
+        {isAdmin && ot.lotes && ot.lotes.some((l) => l.is_active !== 0) && (() => {
+          const activeLotes = ot.lotes.filter((l) => l.is_active !== 0);
+          const totalCalculado = activeLotes.reduce((acc, l) => acc + (Number(l.total_facturar) || 0), 0);
+          const totalMostrar = ot.total_facturar != null ? ot.total_facturar : totalCalculado;
+          return (
+            <div className="border-t border-gray-700 print:border-black p-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-300 print:text-black mb-2">
+                Desglose de Facturación por Lote
+              </h4>
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-gray-800/70 print:bg-gray-200 border-b border-gray-700 print:border-black">
+                    <th className="p-2 text-left">Ítem</th>
+                    <th className="p-2 text-left">Lote</th>
+                    <th className="p-2 text-right">Valor / ct</th>
+                    <th className="p-2 text-right">Quilates Entregados</th>
+                    <th className="p-2 text-right">Subtotal Lote</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-700 print:divide-black">
+                  {activeLotes.map((l, idx) => (
+                    <tr key={l.id}>
+                      <td className="p-2 font-semibold">Lote {idx + 1}</td>
+                      <td className="p-2 font-mono">{l.id} ({l.tipo_piedra})</td>
+                      <td className="p-2 text-right font-mono">{formatCOP(l.valor_por_quilate)}</td>
+                      <td className="p-2 text-right font-mono">{l.quilates_entregados ?? 0} ct</td>
+                      <td className="p-2 text-right font-mono font-bold">{formatCOP(l.total_facturar)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-gray-600 print:border-black bg-gray-800/40 print:bg-gray-100">
+                    <td colSpan="4" className="p-2 text-right font-bold uppercase">Total OT</td>
+                    <td className="p-2 text-right font-mono font-bold text-sm text-emerald-400 print:text-black">
+                      {formatCOP(totalMostrar)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Formulario de Cierre / Entrega (si Abierta) */}
-      {ot.estado === 'Abierta' && (
-        <form onSubmit={handleCerrarOrden} className="space-y-6 border border-gray-700 rounded-xl p-6 bg-gray-900/40 print:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-bold text-white">Registrar Salida / Cierre de Orden de Trabajo</h3>
-            <button type="button" onClick={generarNotasSugeridas} className="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded text-emerald-300 cursor-pointer">
-              Autocompletar Notas de Facturación
-            </button>
-          </div>
+      {ot.estado === 'Abierta' && (() => {
+        const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
+        const pendingLotes = activeLotes.filter((l) => l.estado_granel !== 'Entregado');
+        const canCloseOt = activeLotes.length > 0 && pendingLotes.length === 0;
+        const derivedPiedras = activeLotes.reduce((acc, l) => acc + (Number(l.piedras_entregadas) || 0), 0);
+        const derivedQuilates = activeLotes.reduce((acc, l) => acc + (Number(l.quilates_entregados) || 0), 0);
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div>
-              <label className="text-xs font-semibold text-gray-300">Quilates Entregados (Máx {ot.quilates_recibidos} ct) *</label>
-              <input type="number" step="0.01" min="0" max={ot.quilates_recibidos} required value={form.quilates_entregados} onChange={(e) => handleField('quilates_entregados', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground" />
+        return (
+          <form onSubmit={handleCerrarOrden} className="space-y-6 border border-gray-700 rounded-xl p-6 bg-gray-900/40 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-bold text-white">Cerrar Orden de Trabajo</h3>
+              <button type="button" onClick={generarNotasSugeridas} className="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded text-emerald-300 cursor-pointer">
+                Autocompletar Notas de Facturación
+              </button>
             </div>
-            <div>
-              <label className="text-xs font-semibold text-gray-300">Piedras Entregadas (Máx {ot.piedras_recibidas}) *</label>
-              <input type="number" min="0" max={ot.piedras_recibidas} required value={form.piedras_entregadas} onChange={(e) => handleField('piedras_entregadas', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground" />
+
+            {!canCloseOt && (
+              <div className="p-3 rounded-lg bg-red-900/30 border border-red-500/50 text-sm text-red-300">
+                {activeLotes.length === 0
+                  ? 'No se puede cerrar la Orden de Trabajo: no hay lotes activos asociados.'
+                  : `No se puede cerrar la Orden de Trabajo: hay ${pendingLotes.length} lote(s) activo(s) que aún no están en estado Entregado (${pendingLotes.map((l) => l.id).join(', ')}).`}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="p-3 bg-gray-800/40 border border-gray-700 rounded">
+                <span className="text-xs text-gray-400 block">Quilates Entregados (Derivado de Lotes)</span>
+                <span className="text-base font-bold font-mono text-emerald-400">{derivedQuilates.toFixed(2)} ct</span>
+              </div>
+              <div className="p-3 bg-gray-800/40 border border-gray-700 rounded">
+                <span className="text-xs text-gray-400 block">Piedras Entregadas (Derivado de Lotes)</span>
+                <span className="text-base font-bold font-mono text-emerald-400">{derivedPiedras}</span>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-300">RUCOM (Opcional)</label>
+                <input type="text" value={form.rucom} onChange={(e) => handleField('rucom', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground" />
+              </div>
+              <div>
+                {isAdmin ? (
+                  <DynamicActorSelect label="Autorizado que Retira (Portador CC)" role="Portador" value={form.responsable_entrega_id} onSelect={(v) => handleField('responsable_entrega_id', v)} />
+                ) : (
+                  <div>
+                    <label className="text-xs font-semibold text-gray-300">Autorizado que Retira (Opcional si ya se entregó por lote)</label>
+                    <select
+                      value={form.responsable_entrega_id}
+                      onChange={(e) => handleField('responsable_entrega_id', e.target.value)}
+                      className="w-full mt-1 p-2.5 bg-input border border-border rounded text-foreground text-sm"
+                    >
+                      <option value="">-- Seleccionar Portador Autorizado --</option>
+                      {Array.from(
+                        new Map(
+                          (ot.lotes || [])
+                            .filter((l) => l.is_active !== 0 && l.portador_id)
+                            .map((l) => [l.portador_id, { id: l.portador_id, nombre: l.portador_nombre, cedula: l.portador_cedula }])
+                        ).values()
+                      ).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nombre} (CC: {p.cedula || 'S/C'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-semibold text-gray-300">RUCOM (Opcional)</label>
-              <input type="text" value={form.rucom} onChange={(e) => handleField('rucom', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground" />
+
+            <div className="border-t border-gray-800 pt-4">
+              <p className="text-sm font-semibold text-gray-300 mb-3">Desglose por Tratamiento (Opcional al finalizar)</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div><label>Piedras Aceite/Resina No End.</label><input type="number" min="0" value={form.piedras_aceite_resina_no_endurecida} onChange={(e) => handleField('piedras_aceite_resina_no_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Quilates Aceite/Resina No End.</label><input type="number" step="0.01" min="0" value={form.quilates_aceite_resina_no_endurecida} onChange={(e) => handleField('quilates_aceite_resina_no_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Piedras Resina Endurecida</label><input type="number" min="0" value={form.piedras_resina_endurecida} onChange={(e) => handleField('piedras_resina_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Quilates Resina Endurecida</label><input type="number" step="0.01" min="0" value={form.quilates_resina_endurecida} onChange={(e) => handleField('quilates_resina_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Piedras Sin Especificar</label><input type="number" min="0" value={form.piedras_sin_especificar} onChange={(e) => handleField('piedras_sin_especificar', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Quilates Sin Especificar</label><input type="number" step="0.01" min="0" value={form.quilates_sin_especificar} onChange={(e) => handleField('quilates_sin_especificar', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Piedras Sin Tratamiento</label><input type="number" min="0" value={form.piedras_sin_tratamiento} onChange={(e) => handleField('piedras_sin_tratamiento', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                <div><label>Quilates Sin Tratamiento</label><input type="number" step="0.01" min="0" value={form.quilates_sin_tratamiento} onChange={(e) => handleField('quilates_sin_tratamiento', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+              </div>
             </div>
-            <div>
-              {isAdmin ? (
-                <DynamicActorSelect label="Autorizado que Retira (Portador CC)" role="Portador" value={form.responsable_entrega_id} onSelect={(v) => handleField('responsable_entrega_id', v)} />
-              ) : (
+
+            {isAdmin && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-800 pt-4">
                 <div>
-                  <label className="text-xs font-semibold text-gray-300">Autorizado que Retira (Solo Portadores de esta OT) *</label>
-                  <select
-                    required
-                    value={form.responsable_entrega_id}
-                    onChange={(e) => handleField('responsable_entrega_id', e.target.value)}
-                    className="w-full mt-1 p-2.5 bg-input border border-border rounded text-foreground text-sm"
-                  >
-                    <option value="">-- Seleccionar Portador Autorizado --</option>
-                    {Array.from(
-                      new Map(
-                        (ot.lotes || [])
-                          .filter((l) => l.is_active !== 0 && l.portador_id)
-                          .map((l) => [l.portador_id, { id: l.portador_id, nombre: l.portador_nombre, cedula: l.portador_cedula }])
-                      ).values()
-                    ).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.nombre} (CC: {p.cedula || 'S/C'})
-                      </option>
-                    ))}
-                  </select>
+                  <label className="text-xs font-semibold text-gray-300">Valor por Quilate (COP)</label>
+                  <input type="number" step="100" min="0" value={form.valor_por_quilate} onChange={(e) => handleField('valor_por_quilate', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" />
                 </div>
-              )}
-            </div>
-          </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-300">Fecha Facturación (Opcional)</label>
+                  <input type="date" value={form.fecha_facturacion} onChange={(e) => handleField('fecha_facturacion', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" />
+                </div>
+              </div>
+            )}
 
-          <div className="border-t border-gray-800 pt-4">
-            <p className="text-sm font-semibold text-gray-300 mb-3">Desglose por Tratamiento (Opcional al finalizar)</p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-              <div><label>Piedras Aceite/Resina No End.</label><input type="number" min="0" value={form.piedras_aceite_resina_no_endurecida} onChange={(e) => handleField('piedras_aceite_resina_no_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Quilates Aceite/Resina No End.</label><input type="number" step="0.01" min="0" value={form.quilates_aceite_resina_no_endurecida} onChange={(e) => handleField('quilates_aceite_resina_no_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Piedras Resina Endurecida</label><input type="number" min="0" value={form.piedras_resina_endurecida} onChange={(e) => handleField('piedras_resina_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Quilates Resina Endurecida</label><input type="number" step="0.01" min="0" value={form.quilates_resina_endurecida} onChange={(e) => handleField('quilates_resina_endurecida', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Piedras Sin Especificar</label><input type="number" min="0" value={form.piedras_sin_especificar} onChange={(e) => handleField('piedras_sin_especificar', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Quilates Sin Especificar</label><input type="number" step="0.01" min="0" value={form.quilates_sin_especificar} onChange={(e) => handleField('quilates_sin_especificar', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Piedras Sin Tratamiento</label><input type="number" min="0" value={form.piedras_sin_tratamiento} onChange={(e) => handleField('piedras_sin_tratamiento', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-              <div><label>Quilates Sin Tratamiento</label><input type="number" step="0.01" min="0" value={form.quilates_sin_tratamiento} onChange={(e) => handleField('quilates_sin_tratamiento', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-            </div>
-          </div>
-
-          {isAdmin && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-800 pt-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="text-xs font-semibold text-gray-300">Valor por Quilate (COP)</label>
-                <input type="number" step="100" min="0" value={form.valor_por_quilate} onChange={(e) => handleField('valor_por_quilate', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" />
+                <label className="text-xs font-semibold text-gray-300">Nota 1 (Aprovechamiento y Tratamientos)</label>
+                <textarea rows="3" value={form.nota_proceso} onChange={(e) => handleField('nota_proceso', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded resize-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-300">Fecha Facturación (Opcional)</label>
-                <input type="date" value={form.fecha_facturacion} onChange={(e) => handleField('fecha_facturacion', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" />
+                <label className="text-xs font-semibold text-gray-300">Nota 2 (Figuras Talladas y Criterio)</label>
+                <textarea rows="3" value={form.nota_figuras} onChange={(e) => handleField('nota_figuras', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded resize-none" />
               </div>
             </div>
-          )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs font-semibold text-gray-300">Nota 1 (Aprovechamiento y Tratamientos)</label>
-              <textarea rows="3" value={form.nota_proceso} onChange={(e) => handleField('nota_proceso', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded resize-none" />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-gray-300">Nota 2 (Figuras Talladas y Criterio)</label>
-              <textarea rows="3" value={form.nota_figuras} onChange={(e) => handleField('nota_figuras', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded resize-none" />
-            </div>
-          </div>
+            <label className="flex items-center gap-3 p-3 rounded-lg bg-amber-900/20 border border-amber-500/40 text-sm text-amber-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={identidadVerificada}
+                onChange={(e) => setIdentidadVerificada(e.target.checked)}
+                className="w-4 h-4 accent-emerald-500"
+              />
+              <span>Confirmo que verifiqué la Cédula (CC) física del Portador autorizado antes de cerrar la orden.</span>
+            </label>
 
-          <label className="flex items-center gap-3 p-3 rounded-lg bg-amber-900/20 border border-amber-500/40 text-sm text-amber-200 cursor-pointer">
-            <input
-              type="checkbox"
-              required
-              checked={identidadVerificada}
-              onChange={(e) => setIdentidadVerificada(e.target.checked)}
-              className="w-4 h-4 accent-emerald-500"
-            />
-            <span>Confirmo que verifiqué la Cédula (CC) física del Portador autorizado antes de entregar la mercancía.</span>
-          </label>
-
-          <button type="submit" disabled={isSaving || !identidadVerificada} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer">
-            {isSaving ? 'Guardando...' : 'Cerrar y Registrar Entrega de Orden de Trabajo'}
-          </button>
-        </form>
-      )}
+            <button
+              type="submit"
+              disabled={isSaving || !canCloseOt}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg cursor-pointer"
+            >
+              {isSaving ? 'Guardando...' : 'Cerrar Orden de Trabajo'}
+            </button>
+          </form>
+        );
+      })()}
 
       {/* Edición contable posterior al cierre (solo Admin) */}
       {ot.estado === 'Entregada' && isAdmin && (
