@@ -26,6 +26,20 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN estado_granel VARCHAR(30) NOT NULL DEFAULT 'Recibido'"))
             if "portador_id" not in lote_cols:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN portador_id INTEGER"))
+            if "valor_por_quilate" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN valor_por_quilate FLOAT"))
+            if "quilates_entregados" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN quilates_entregados FLOAT NOT NULL DEFAULT 0.0"))
+            if "piedras_entregadas" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN piedras_entregadas INTEGER NOT NULL DEFAULT 0"))
+            if "total_facturar" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN total_facturar FLOAT"))
+            if "foto_url" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN foto_url VARCHAR(1024)"))
+            if "motivo_discrepancia" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN motivo_discrepancia TEXT"))
+            if "fecha_entrega" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN fecha_entrega DATETIME"))
 
         if "ordenes_trabajo" in inspector.get_table_names():
             ot_cols = {col["name"] for col in inspector.get_columns("ordenes_trabajo")}

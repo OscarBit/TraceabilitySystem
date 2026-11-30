@@ -1,8 +1,10 @@
 import pyotp
 from app.auth import create_access_token, get_password_hash
 from app.models import (
+    EntregaLote,
     HistorialEstadoPiedra,
     Lote,
+    NotaLote,
     OrdenTrabajo,
     Persona,
     Piedra,
@@ -11,9 +13,11 @@ from app.models import (
     Ubicacion,
 )
 from app.schemas.base import (
+    EntregaLoteResponse,
     HistorialEstadoResponse,
     LoteDetailResponse,
     LoteResponse,
+    NotaLoteResponse,
     OrdenLoteSummary,
     OrdenTrabajoResponse,
     PersonaResponse,
@@ -67,6 +71,8 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "OrdenTrabajo": OrdenTrabajo,
         "Piedra": Piedra,
         "HistorialEstadoPiedra": HistorialEstadoPiedra,
+        "EntregaLote": EntregaLote,
+        "NotaLote": NotaLote,
     }
     assert set(discovered_models.keys()) == set(models_map.keys()), (
         f"Modelos ORM no registrados en el Drift Check: {set(discovered_models.keys()) ^ set(models_map.keys())}"
@@ -79,6 +85,8 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "OrdenTrabajo": [OrdenTrabajoResponse],
         "Piedra": [PiedraQRResponse, PiedraListDetailResponse],
         "HistorialEstadoPiedra": [HistorialEstadoResponse],
+        "EntregaLote": [EntregaLoteResponse],
+        "NotaLote": [NotaLoteResponse],
     }
     errors = validate_yaml_coverage(models_map, schemas_map)
     assert errors == [], f"Drift detectado en entity_field_access.yaml: {errors}"
@@ -186,14 +194,25 @@ def test_role_based_field_filtering_admin_operador_tallador(
     lote_id = lote_res.json()["id"]
     ot_id = lote_res.json()["orden_trabajo_id"]
 
+    # Entregar el lote antes de cerrar la OT
+    ent_res = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 10,
+            "quilates_entregados": 10.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert ent_res.status_code == 200
+
     # Cerrar OT para generar total_facturar y fecha_facturacion
     close_res = client.put(
         f"/ordenes/{ot_id}/cerrar",
         json={
             "responsable_entrega_id": portador_id,
             "identidad_verificada": True,
-            "quilates_entregados": 10.0,
-            "piedras_entregadas": 10,
             "valor_por_quilate": 75000.0,
         },
         headers=auth_headers_admin,
@@ -261,15 +280,36 @@ def test_role_based_field_filtering_admin_operador_tallador(
 # ==============================================================================
 # 3. INVARIANTES DE NEGOCIO (RN-01 a RN-10)
 # ==============================================================================
+def _ensure_portador_bi(test_db) -> int:
+    db = test_db()
+    port = db.query(Persona).filter(Persona.rol == RolPersona.Portador).first()
+    if not port:
+        port = Persona(
+            nombre="Portador BI",
+            rol=RolPersona.Portador,
+            tipo_documento="CC",
+            cedula="1122334455",
+            telefono="3001122334",
+        )
+        db.add(port)
+        db.commit()
+        db.refresh(port)
+    pid = port.id
+    db.close()
+    return pid
+
+
 def test_rn01_rn02_rn03_rn04_stone_lifecycle_and_invariants(
-    client, auth_headers_admin, auth_headers_operador
+    client, test_db, auth_headers_admin, auth_headers_operador
 ):
+    portador_id = _ensure_portador_bi(test_db)
     # RN-05: Fina genera piedras individuales + QRs
     lote_res = client.post(
         "/lotes/",
         json={
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 2,
             "peso_total_ct": 5.0,
             "calidad": "Fina",
@@ -457,9 +497,10 @@ def test_rn10_security_2fa_and_qr_hmac(client, test_db, auth_headers_operador):
     assert "access_token" in ok_2fa.json()
 
     # RN-10: Operador requiere qr_token HMAC válido en /piedras/{id}/estado
+    portador_id = _ensure_portador_bi(test_db)
     lote_res = client.post(
         "/lotes/",
-        json={"cliente_id": 1, "responsable_id": 1, "cantidad_piedras": 1, "peso_total_ct": 2.0, "calidad": "Fina"},
+        json={"cliente_id": 1, "responsable_id": 1, "portador_id": portador_id, "cantidad_piedras": 1, "peso_total_ct": 2.0, "calidad": "Fina"},
         headers=auth_headers_operador,
     )
     pid = lote_res.json()["piedras_generadas"][0]["id"]

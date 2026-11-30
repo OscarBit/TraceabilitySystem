@@ -60,17 +60,71 @@ class LoteCreate(BaseModel):
     cantidad_piedras: int = Field(..., ge=1)
     peso_total_ct: float = Field(..., gt=0)
     responsable_id: int
-    portador_id: Optional[int] = None
+    portador_id: int
     tipo_piedra: str = "Esmeralda"
     calidad: CalidadLote = CalidadLote.Fina
     rucom: Optional[str] = None
     valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    foto_url: Optional[str] = None
     notas_recepcion: Optional[str] = None
 
 class LoteUpdate(BaseModel):
     tipo_piedra: Optional[str] = None
     calidad: Optional[CalidadLote] = None
     portador_id: Optional[int] = None
+
+class LoteEstadoUpdate(BaseModel):
+    estado_granel: Optional[str] = None
+    foto_url: Optional[str] = None
+    valor_por_quilate: Optional[float] = Field(default=None, ge=0)
+    quilates_entregados: Optional[float] = Field(default=None, ge=0)
+    piedras_entregadas: Optional[int] = Field(default=None, ge=0)
+
+class NotaLoteCreate(BaseModel):
+    contenido: str = Field(..., min_length=1)
+
+class NotaLoteUpdate(BaseModel):
+    contenido: str = Field(..., min_length=1)
+
+class NotaLoteResponse(BaseModel):
+    id: int
+    lote_id: str
+    autor_id: Optional[int] = None
+    autor_nombre: Optional[str] = None
+    entrega_id: Optional[int] = None
+    contenido: str
+    fecha_creacion: datetime
+    fecha_actualizacion: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class EntregaLoteCreate(BaseModel):
+    piedras_entregadas: int = Field(..., ge=0)
+    quilates_entregados: float = Field(..., ge=0)
+    portador_id: Optional[int] = None
+    identidad_verificada: bool = True
+    foto_url: Optional[str] = None
+    notas: Optional[str] = None
+    cerrar_lote: bool = False
+    motivo_discrepancia: Optional[str] = None
+    piedra_ids: Optional[List[str]] = None
+
+class EntregaLoteResponse(BaseModel):
+    id: int
+    lote_id: str
+    portador_id: Optional[int] = None
+    portador_nombre: Optional[str] = None
+    portador_cedula: Optional[str] = None
+    responsable_entrega_id: Optional[int] = None
+    responsable_entrega_nombre: Optional[str] = None
+    piedras_entregadas: int
+    quilates_entregados: float
+    foto_url: Optional[str] = None
+    notas: Optional[str] = None
+    identidad_verificada: bool
+    fecha_entrega: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 class PiedraQRResponse(BaseModel):
     id: str
@@ -111,6 +165,16 @@ class LoteDetailResponse(BaseModel):
     is_active: int = 1
     motivo_anulacion: Optional[str] = None
     orden_trabajo_id: Optional[str] = None
+    valor_por_quilate: Optional[float] = None
+    total_facturar: Optional[float] = None
+    quilates_entregados: float = 0.0
+    piedras_entregadas: int = 0
+    foto_url: Optional[str] = None
+    motivo_discrepancia: Optional[str] = None
+    ultima_nota: Optional[str] = None
+    fecha_entrega: Optional[datetime] = None
+    notas: List[NotaLoteResponse] = []
+    entregas: List[EntregaLoteResponse] = []
     piedras: List[PiedraListDetailResponse]
 
     model_config = ConfigDict(from_attributes=True)
@@ -160,8 +224,8 @@ class OrdenTrabajoCerrar(BaseModel):
     responsable_entrega_id: Optional[int] = None
     identidad_verificada: bool = True
     rucom: Optional[str] = None
-    quilates_entregados: float = Field(..., ge=0)
-    piedras_entregadas: int = Field(..., ge=0)
+    quilates_entregados: Optional[float] = Field(default=None, ge=0)
+    piedras_entregadas: Optional[int] = Field(default=None, ge=0)
 
     piedras_aceite_resina_no_endurecida: Optional[int] = Field(default=None, ge=0)
     quilates_aceite_resina_no_endurecida: Optional[float] = Field(default=None, ge=0)
@@ -196,11 +260,11 @@ class OrdenTrabajoCerrar(BaseModel):
             if q is not None:
                 total_quilates_cat += q
 
-        if total_piedras_cat > self.piedras_entregadas:
+        if self.piedras_entregadas is not None and total_piedras_cat > self.piedras_entregadas:
             raise ValueError(
                 f"La suma de piedras del desglose ({total_piedras_cat}) supera las piedras entregadas ({self.piedras_entregadas})."
             )
-        if round(total_quilates_cat, 4) > round(self.quilates_entregados, 4):
+        if self.quilates_entregados is not None and round(total_quilates_cat, 4) > round(self.quilates_entregados, 4):
             raise ValueError(
                 f"La suma de quilates del desglose ({round(total_quilates_cat, 4)} ct) supera los quilates entregados ({self.quilates_entregados} ct)."
             )
@@ -215,7 +279,7 @@ class OrdenTrabajoFacturacionUpdate(BaseModel):
 
 class OrdenTrabajoCreate(BaseModel):
     cliente_id: int
-    responsable_recepcion_id: int
+    responsable_recepcion_id: Optional[int] = None
     portador_id: Optional[int] = None
     rucom: Optional[str] = None
     valor_por_quilate: Optional[float] = Field(default=None, ge=0)
@@ -243,6 +307,14 @@ class OrdenLoteSummary(BaseModel):
     portador_id: Optional[int] = None
     portador_nombre: Optional[str] = None
     portador_cedula: Optional[str] = None
+    valor_por_quilate: Optional[float] = None
+    total_facturar: Optional[float] = None
+    quilates_entregados: float = 0.0
+    piedras_entregadas: int = 0
+    foto_url: Optional[str] = None
+    motivo_discrepancia: Optional[str] = None
+    ultima_nota: Optional[str] = None
+    qr_token: Optional[str] = None
 
 class OrdenTrabajoResponse(BaseModel):
     id: str

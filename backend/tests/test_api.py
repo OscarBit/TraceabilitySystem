@@ -24,14 +24,37 @@ def test_unauthorized_access(client):
 class TestState:
     test_piedras = []
 
-def test_create_lote(client, auth_headers, setup_db):
+
+def _ensure_portador_id(test_db) -> int:
+    db = test_db()
+    portador = db.query(app.models.Persona).filter_by(rol=app.models.RolPersona.Portador).first()
+    if not portador:
+        portador = app.models.Persona(
+            id=99,
+            nombre="Portador Test API",
+            rol=app.models.RolPersona.Portador,
+            tipo_documento="CC",
+            cedula="99887766",
+            telefono="3001112233",
+        )
+        db.add(portador)
+        db.commit()
+        db.refresh(portador)
+    pid = portador.id
+    db.close()
+    return pid
+
+
+def test_create_lote(client, auth_headers, setup_db, test_db):
+    portador_id = _ensure_portador_id(test_db)
     response = client.post(
         "/lotes/",
         json={
             "cliente_id": 1,
             "cantidad_piedras": 2,
             "peso_total_ct": 10.0,
-            "responsable_id": 1
+            "responsable_id": 1,
+            "portador_id": portador_id,
         },
         headers=auth_headers
     )
@@ -64,11 +87,12 @@ def test_stone_weight_exceeds_ingreso(client, auth_headers):
     assert res.status_code == 400
     assert "peso no puede ser mayor al de Ingreso" in res.json()["detail"]
 
-def test_stone_weight_exceeds_lote(client, auth_headers):
+def test_stone_weight_exceeds_lote(client, auth_headers, test_db):
+    portador_id = _ensure_portador_id(test_db)
     # Create a new Lote
     response = client.post(
         "/lotes/",
-        json={"cliente_id": 1, "cantidad_piedras": 2, "peso_total_ct": 10.0, "responsable_id": 1},
+        json={"cliente_id": 1, "cantidad_piedras": 2, "peso_total_ct": 10.0, "responsable_id": 1, "portador_id": portador_id},
         headers=auth_headers
     )
     new_piedras = response.json()["piedras_generadas"]
@@ -85,10 +109,11 @@ def test_stone_weight_exceeds_lote(client, auth_headers):
     assert res.status_code == 400
     assert "excede el peso total del lote" in res.json()["detail"]
 
-def test_anular_lote(client, auth_headers_admin, auth_headers_operador):
+def test_anular_lote(client, auth_headers_admin, auth_headers_operador, test_db):
+    portador_id = _ensure_portador_id(test_db)
     response = client.post(
         "/lotes/",
-        json={"cliente_id": 1, "cantidad_piedras": 2, "peso_total_ct": 10.0, "responsable_id": 1},
+        json={"cliente_id": 1, "cantidad_piedras": 2, "peso_total_ct": 10.0, "responsable_id": 1, "portador_id": portador_id},
         headers=auth_headers_admin
     )
     assert response.status_code == 200, response.json()
@@ -108,11 +133,12 @@ def test_anular_lote(client, auth_headers_admin, auth_headers_operador):
     assert resp_get.json()["motivo_anulacion"] == "Error de digitacion"
 
 
-def test_qr_token_protection(client, auth_headers_admin, auth_headers_operador):
+def test_qr_token_protection(client, auth_headers_admin, auth_headers_operador, test_db):
+    portador_id = _ensure_portador_id(test_db)
     # 1. Create a lote with stones
     resp = client.post(
         "/lotes/",
-        json={"cliente_id": 1, "cantidad_piedras": 1, "peso_total_ct": 5.0, "responsable_id": 1},
+        json={"cliente_id": 1, "cantidad_piedras": 1, "peso_total_ct": 5.0, "responsable_id": 1, "portador_id": portador_id},
         headers=auth_headers_admin
     )
     assert resp.status_code == 200

@@ -18,7 +18,12 @@ DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "entit
 
 DEFAULT_NESTED_ENTITIES: Dict[str, Dict[str, str]] = {
     "OrdenTrabajo": {"lotes": "Lote"},
-    "Lote": {"piedras": "Piedra", "piedras_generadas": "Piedra"},
+    "Lote": {
+        "piedras": "Piedra",
+        "piedras_generadas": "Piedra",
+        "notas": "NotaLote",
+        "entregas": "EntregaLote",
+    },
 }
 
 

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from typing import List, Optional
 from app.database import get_db
-from app.models import OrdenTrabajo, Lote, Persona, EstadoOrdenTrabajo, RolPersona
+from app.models import OrdenTrabajo, Lote, Persona, EstadoOrdenTrabajo, RolPersona, NotaLote
 from app.schemas.base import (
     OrdenTrabajoCreate,
     OrdenTrabajoResponse,
@@ -37,6 +37,18 @@ def recalculate_orden_totals(ot: OrdenTrabajo, db: Session) -> None:
     activos = db.query(Lote).filter(Lote.orden_trabajo_id == ot.id, Lote.is_active == 1).all()
     ot.quilates_recibidos = round(sum(l.peso_total_ct or 0.0 for l in activos), 4)
     ot.piedras_recibidas = sum(l.cantidad_piedras or 0 for l in activos)
+    if any(l.total_facturar is not None for l in activos):
+        ot.total_facturar = round(sum(l.total_facturar or 0.0 for l in activos), 2)
+
+
+def _get_ultima_nota_lote(lote_id: str, db: Session) -> Optional[str]:
+    ultima = (
+        db.query(NotaLote)
+        .filter(NotaLote.lote_id == lote_id)
+        .order_by(NotaLote.fecha_creacion.desc(), NotaLote.id.desc())
+        .first()
+    )
+    return ultima.contenido if ultima else None
 
 
 def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
@@ -67,6 +79,14 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
                 "portador_id": l.portador_id,
                 "portador_nombre": l.portador.nombre if l.portador else None,
                 "portador_cedula": l.portador.cedula if l.portador else None,
+                "valor_por_quilate": l.valor_por_quilate,
+                "total_facturar": l.total_facturar,
+                "quilates_entregados": l.quilates_entregados or 0.0,
+                "piedras_entregadas": l.piedras_entregadas or 0,
+                "foto_url": l.foto_url,
+                "motivo_discrepancia": l.motivo_discrepancia,
+                "ultima_nota": _get_ultima_nota_lote(l.id, db),
+                "qr_token": l.qr_token,
             }
             for l in lotes
         ],
@@ -117,7 +137,7 @@ def create_orden(
     nueva_ot = OrdenTrabajo(
         id=ot_id,
         cliente_id=data.cliente_id,
-        responsable_recepcion_id=data.responsable_recepcion_id,
+        responsable_recepcion_id=data.responsable_recepcion_id if data.responsable_recepcion_id is not None else current_user.id,
         responsable_entrega_id=data.portador_id,
         estado=EstadoOrdenTrabajo.Abierta,
         rucom=data.rucom.strip() if data.rucom and data.rucom.strip() else None,
@@ -217,15 +237,48 @@ def cerrar_orden(
 
     recalculate_orden_totals(ot, db)
 
-    if round(data.quilates_entregados, 4) > round(ot.quilates_recibidos, 4):
+    activos = db.query(Lote).filter(Lote.orden_trabajo_id == ot.id, Lote.is_active == 1).all()
+    no_entregados = [l.id for l in activos if l.estado_granel != "Entregado"]
+    if no_entregados:
         raise HTTPException(
             status_code=400,
-            detail=f"Los quilates entregados ({data.quilates_entregados} ct) no pueden superar los recibidos ({ot.quilates_recibidos} ct)",
+            detail=f"Todos los lotes activos deben estar en estado 'Entregado' antes de cerrar la OT. Pendientes: {', '.join(no_entregados)}",
         )
-    if data.piedras_entregadas > ot.piedras_recibidas:
+
+    derived_quilates = round(sum(l.quilates_entregados or 0.0 for l in activos), 4) if activos else (data.quilates_entregados or 0.0)
+    derived_piedras = sum(l.piedras_entregadas or 0 for l in activos) if activos else (data.piedras_entregadas or 0)
+
+    if round(derived_quilates, 4) > round(ot.quilates_recibidos, 4):
         raise HTTPException(
             status_code=400,
-            detail=f"Las piedras entregadas ({data.piedras_entregadas}) no pueden superar las recibidas ({ot.piedras_recibidas})",
+            detail=f"Los quilates entregados ({derived_quilates} ct) no pueden superar los recibidos ({ot.quilates_recibidos} ct)",
+        )
+    if derived_piedras > ot.piedras_recibidas:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Las piedras entregadas ({derived_piedras}) no pueden superar las recibidas ({ot.piedras_recibidas})",
+        )
+
+    total_piedras_cat = sum(
+        x for x in (
+            data.piedras_aceite_resina_no_endurecida,
+            data.piedras_resina_endurecida,
+            data.piedras_sin_especificar,
+            data.piedras_sin_tratamiento,
+        ) if x is not None
+    )
+    total_quilates_cat = sum(
+        x for x in (
+            data.quilates_aceite_resina_no_endurecida,
+            data.quilates_resina_endurecida,
+            data.quilates_sin_especificar,
+            data.quilates_sin_tratamiento,
+        ) if x is not None
+    )
+    if total_piedras_cat > derived_piedras or round(total_quilates_cat, 4) > round(derived_quilates, 4):
+        raise HTTPException(
+            status_code=422,
+            detail="El desglose por tratamiento supera las piedras o quilates entregados de los lotes.",
         )
 
     if data.valor_por_quilate is not None or data.fecha_facturacion is not None:
@@ -242,7 +295,6 @@ def cerrar_orden(
             detail="Debe confirmar la verificación de la cédula física del autorizado para retiro",
         )
 
-    activos = db.query(Lote).filter(Lote.orden_trabajo_id == ot.id, Lote.is_active == 1).all()
     portadores_autorizados = {l.portador_id for l in activos if l.portador_id is not None}
     if ot.responsable_entrega_id:
         portadores_autorizados.add(ot.responsable_entrega_id)
@@ -261,8 +313,8 @@ def cerrar_orden(
     if data.rucom is not None:
         ot.rucom = data.rucom.strip() or None
     ot.responsable_entrega_id = target_entrega_id
-    ot.quilates_entregados = round(data.quilates_entregados, 4)
-    ot.piedras_entregadas = data.piedras_entregadas
+    ot.quilates_entregados = derived_quilates
+    ot.piedras_entregadas = derived_piedras
 
     ot.piedras_aceite_resina_no_endurecida = data.piedras_aceite_resina_no_endurecida
     ot.quilates_aceite_resina_no_endurecida = data.quilates_aceite_resina_no_endurecida
@@ -278,11 +330,10 @@ def cerrar_orden(
     ot.fecha_entrega = datetime.now(timezone.utc)
     ot.estado = EstadoOrdenTrabajo.Entregada
 
-    if ot.valor_por_quilate is not None:
+    if any(l.total_facturar is not None for l in activos):
+        ot.total_facturar = round(sum(l.total_facturar or 0.0 for l in activos), 2)
+    elif ot.valor_por_quilate is not None:
         ot.total_facturar = round(ot.quilates_entregados * ot.valor_por_quilate, 2)
-
-    for lote in db.query(Lote).filter(Lote.orden_trabajo_id == ot.id, Lote.is_active == 1).all():
-        lote.estado_granel = "Entregado"
 
     db.commit()
     db.refresh(ot)

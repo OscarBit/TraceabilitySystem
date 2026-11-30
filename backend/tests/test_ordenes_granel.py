@@ -1,3 +1,20 @@
+def _get_or_create_portador(client, auth_headers_admin) -> int:
+    res = client.post(
+        "/personas/",
+        json={
+            "nombre": "Portador Granel Test",
+            "rol": "Portador",
+            "cedula": "800700600",
+            "telefono": "3008007006",
+        },
+        headers=auth_headers_admin,
+    )
+    if res.status_code == 200:
+        return res.json()["id"]
+    personas = client.get("/personas/rol/Portador", headers=auth_headers_admin).json()
+    return personas[0]["id"]
+
+
 def test_create_persona_persists_documento_and_normalizes_empty_email(client, auth_headers_admin):
     res = client.post(
         "/personas/",
@@ -20,11 +37,13 @@ def test_create_persona_persists_documento_and_normalizes_empty_email(client, au
 
 
 def test_create_lote_comercial_generates_ot_and_no_individual_stones(client, auth_headers_admin):
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
     res = client.post(
         "/lotes/",
         json={
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 278,
             "peso_total_ct": 557.47,
             "tipo_piedra": "Esmeralda",
@@ -57,43 +76,53 @@ def test_create_lote_comercial_generates_ot_and_no_individual_stones(client, aut
 
 
 def test_close_orden_trabajo_accounting_case_and_invariants(client, auth_headers_admin):
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
     create_res = client.post(
         "/lotes/",
         json={
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 278,
             "peso_total_ct": 557.47,
             "tipo_piedra": "Esmeralda",
             "calidad": "Comercial_B",
             "rucom": "RUCOM-987654321",
+            "valor_por_quilate": 60000.0,
         },
         headers=auth_headers_admin,
     )
+    lote_id = create_res.json()["id"]
     ot_id = create_res.json()["orden_trabajo_id"]
 
     # 1. Rechazar si quilates entregados > recibidos
-    bad_weight = client.put(
-        f"/ordenes/{ot_id}/cerrar",
-        json={"quilates_entregados": 600.0, "piedras_entregadas": 200},
+    bad_weight = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": portador_id, "identidad_verificada": True, "quilates_entregados": 600.0, "piedras_entregadas": 200},
         headers=auth_headers_admin,
     )
     assert bad_weight.status_code in (400, 422)
 
     # 2. Rechazar si piedras entregadas > recibidas
-    bad_count = client.put(
-        f"/ordenes/{ot_id}/cerrar",
-        json={"quilates_entregados": 147.73, "piedras_entregadas": 300},
+    bad_count = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": portador_id, "identidad_verificada": True, "quilates_entregados": 147.73, "piedras_entregadas": 300},
         headers=auth_headers_admin,
     )
     assert bad_count.status_code in (400, 422)
+
+    # Entregar el lote completo (278 piedras, 147.73 ct)
+    ent_ok = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": portador_id, "identidad_verificada": True, "quilates_entregados": 147.73, "piedras_entregadas": 278},
+        headers=auth_headers_admin,
+    )
+    assert ent_ok.status_code == 200
 
     # 3. Rechazar si suma de desglose supera entregados
     bad_breakdown = client.put(
         f"/ordenes/{ot_id}/cerrar",
         json={
-            "quilates_entregados": 147.73,
-            "piedras_entregadas": 278,
             "piedras_resina_endurecida": 200,
             "quilates_resina_endurecida": 140.0,
             "piedras_sin_especificar": 100,
@@ -107,9 +136,7 @@ def test_close_orden_trabajo_accounting_case_and_invariants(client, auth_headers
     ok_res = client.put(
         f"/ordenes/{ot_id}/cerrar",
         json={
-            "responsable_entrega_id": 2,
-            "quilates_entregados": 147.73,
-            "piedras_entregadas": 278,
+            "responsable_entrega_id": portador_id,
             "piedras_aceite_resina_no_endurecida": 53,
             "quilates_aceite_resina_no_endurecida": 18.19,
             "piedras_resina_endurecida": 209,
@@ -118,7 +145,6 @@ def test_close_orden_trabajo_accounting_case_and_invariants(client, auth_headers
             "quilates_sin_especificar": 7.76,
             "piedras_sin_tratamiento": 5,
             "quilates_sin_tratamiento": 1.08,
-            "valor_por_quilate": 60000.0,
             "nota_proceso": "Aprovechamiento 27.5%",
             "nota_figuras": "Figuras mixtas",
         },
@@ -131,11 +157,13 @@ def test_close_orden_trabajo_accounting_case_and_invariants(client, auth_headers
 
 
 def test_close_orden_trabajo_without_optional_breakdown(client, auth_headers_admin):
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
     create_res = client.post(
         "/lotes/",
         json={
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 50,
             "peso_total_ct": 100.0,
             "tipo_piedra": "Esmeralda",
@@ -143,14 +171,26 @@ def test_close_orden_trabajo_without_optional_breakdown(client, auth_headers_adm
         },
         headers=auth_headers_admin,
     )
+    lote_id = create_res.json()["id"]
     ot_id = create_res.json()["orden_trabajo_id"]
+
+    ent_res = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "quilates_entregados": 40.0,
+            "piedras_entregadas": 45,
+            "cerrar_lote": True,
+            "motivo_discrepancia": "5 piedras destruidas en proceso",
+        },
+        headers=auth_headers_admin,
+    )
+    assert ent_res.status_code == 200
 
     ok_res = client.put(
         f"/ordenes/{ot_id}/cerrar",
-        json={
-            "quilates_entregados": 40.0,
-            "piedras_entregadas": 45,
-        },
+        json={},
         headers=auth_headers_admin,
     )
     assert ok_res.status_code == 200
@@ -159,12 +199,12 @@ def test_close_orden_trabajo_without_optional_breakdown(client, auth_headers_adm
 
 
 def test_ot_first_1_to_n_lotes_and_admin_edits(client, auth_headers_admin, auth_headers_operador):
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
     # 1. Abrir OT primero sin lotes
     ot_res = client.post(
         "/ordenes/",
         json={
             "cliente_id": 1,
-            "responsable_recepcion_id": 1,
             "rucom": "RUCOM-1N-001",
             "valor_por_quilate": 50000.0,
             "notas_recepcion": "OT abierta antes de recibir lotes",
@@ -183,6 +223,7 @@ def test_ot_first_1_to_n_lotes_and_admin_edits(client, auth_headers_admin, auth_
             "orden_trabajo_id": ot_id,
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 10,
             "peso_total_ct": 25.5,
             "tipo_piedra": "Esmeralda",
@@ -199,6 +240,7 @@ def test_ot_first_1_to_n_lotes_and_admin_edits(client, auth_headers_admin, auth_
             "orden_trabajo_id": ot_id,
             "cliente_id": 1,
             "responsable_id": 1,
+            "portador_id": portador_id,
             "cantidad_piedras": 2,
             "peso_total_ct": 4.5,
             "tipo_piedra": "Esmeralda",
@@ -269,7 +311,7 @@ def test_portador_cedula_obligatoria_unicidad_y_anti_suplantacion(client, auth_h
         headers=auth_headers_operador,
     )
     ot_id = ot_res.json()["id"]
-    client.post(
+    l_res = client.post(
         "/lotes/",
         json={
             "orden_trabajo_id": ot_id,
@@ -282,29 +324,215 @@ def test_portador_cedula_obligatoria_unicidad_y_anti_suplantacion(client, auth_h
         },
         headers=auth_headers_operador,
     )
+    lote_id = l_res.json()["id"]
 
     # 5. Operador NO puede entregar a un tercero no autorizado (403)
-    spoof_res = client.put(
-        f"/ordenes/{ot_id}/cerrar",
-        json={"responsable_entrega_id": 1, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": True},
+    spoof_res = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": 1, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": True},
         headers=auth_headers_operador,
     )
-    assert spoof_res.status_code == 403
+    assert spoof_res.status_code in (403, 422)
 
     # 6. Sin verificación de identidad física falla (400)
-    no_verify = client.put(
-        f"/ordenes/{ot_id}/cerrar",
-        json={"responsable_entrega_id": portador_id, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": False},
+    no_verify = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": portador_id, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": False},
         headers=auth_headers_operador,
     )
     assert no_verify.status_code == 400
 
-    # 7. Operador SÍ puede entregar al Portador autorizado con identidad verificada
+    # 7. Operador SÍ puede entregar al Portador autorizado con identidad verificada y luego cerrar OT
+    ok_ent = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={"portador_id": portador_id, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": True},
+        headers=auth_headers_operador,
+    )
+    assert ok_ent.status_code == 200
+
     ok_close = client.put(
         f"/ordenes/{ot_id}/cerrar",
-        json={"responsable_entrega_id": portador_id, "quilates_entregados": 10.0, "piedras_entregadas": 5, "identidad_verificada": True},
+        json={"responsable_entrega_id": portador_id, "identidad_verificada": True},
         headers=auth_headers_operador,
     )
     assert ok_close.status_code == 200
     assert ok_close.json()["responsable_entrega_nombre"] == "Carlos Mensajero"
     assert ok_close.json()["responsable_entrega_cedula"] == "1010202030"
+
+
+def test_rn11_rn12_partial_deliveries_notes_discrepancy_and_ot_billing(client, auth_headers_admin, auth_headers_operador):
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
+
+    # 1. Crear OT solo con cliente_id (responsable_recepcion_id deriva de current_user)
+    ot_res = client.post("/ordenes/", json={"cliente_id": 1}, headers=auth_headers_operador)
+    assert ot_res.status_code == 200
+    ot_id = ot_res.json()["id"]
+    assert ot_res.json()["responsable_recepcion_id"] == 1
+
+    # 2. Operador no puede asignar valor_por_quilate al crear lote (403)
+    forb = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 4,
+            "peso_total_ct": 10.0,
+            "calidad": "Comercial_A",
+            "valor_por_quilate": 50000.0,
+        },
+        headers=auth_headers_operador,
+    )
+    assert forb.status_code == 403
+
+    # 3. Admin crea Lote 1 (Comercial_A) y Lote 2 (Fina) con valor_por_quilate distinto
+    l1 = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 10,
+            "peso_total_ct": 20.0,
+            "calidad": "Comercial_A",
+            "valor_por_quilate": 50000.0,
+            "foto_url": "/uploads/l1.webp",
+        },
+        headers=auth_headers_admin,
+    )
+    assert l1.status_code == 200
+    l1_id = l1.json()["id"]
+
+    l2 = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 2,
+            "peso_total_ct": 6.0,
+            "calidad": "Fina",
+            "valor_por_quilate": 100000.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert l2.status_code == 200
+    l2_id = l2.json()["id"]
+    l2_piedras = [p["id"] for p in l2.json()["piedras_generadas"]]
+
+    # 4. Cambiar estado a EnProceso y agregar/editar nota de proceso (RN-12)
+    est_res = client.patch(
+        f"/lotes/{l1_id}/estado",
+        json={"estado_granel": "EnProceso", "foto_url": "/uploads/l1_proc.webp"},
+        headers=auth_headers_operador,
+    )
+    assert est_res.status_code == 200
+    assert est_res.json()["estado_granel"] == "EnProceso"
+
+    n1 = client.post(f"/lotes/{l1_id}/notas", json={"contenido": "Nota inicial"}, headers=auth_headers_operador)
+    assert n1.status_code == 200
+    n1_id = n1.json()["id"]
+
+    n1_edit = client.put(
+        f"/lotes/{l1_id}/notas/{n1_id}",
+        json={"contenido": "Nota editada en proceso"},
+        headers=auth_headers_operador,
+    )
+    assert n1_edit.status_code == 200
+    assert n1_edit.json()["contenido"] == "Nota editada en proceso"
+
+    # 5. Entrega parcial en Lote 1 (4 piedras, 8.0 ct) -> queda EnProceso, ultima_nota actualizada e inmutable
+    e1 = client.post(
+        f"/lotes/{l1_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 4,
+            "quilates_entregados": 8.0,
+            "notas": "Entrega parcial 1",
+        },
+        headers=auth_headers_operador,
+    )
+    assert e1.status_code == 200
+    l1_detail = client.get(f"/lotes/{l1_id}", headers=auth_headers_admin).json()
+    assert l1_detail["estado_granel"] == "EnProceso"
+    assert l1_detail["piedras_entregadas"] == 4
+    assert l1_detail["quilates_entregados"] == 8.0
+    assert l1_detail["ultima_nota"] == "Entrega parcial 1"
+
+    delivery_note_id = next(n["id"] for n in l1_detail["notas"] if n["entrega_id"] is not None)
+    assert (
+        client.put(
+            f"/lotes/{l1_id}/notas/{delivery_note_id}",
+            json={"contenido": "Intento editar nota de entrega"},
+            headers=auth_headers_admin,
+        ).status_code
+        == 400
+    )
+
+    # 6. No se puede cerrar OT si algún lote activo no está Entregado (400)
+    assert client.put(f"/ordenes/{ot_id}/cerrar", json={}, headers=auth_headers_admin).status_code == 400
+
+    # 7. Cierre anticipado de Lote 1 con discrepancia (exige motivo_discrepancia 422)
+    bad_disc = client.post(
+        f"/lotes/{l1_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 4,
+            "quilates_entregados": 7.0,
+            "cerrar_lote": True,
+        },
+        headers=auth_headers_operador,
+    )
+    assert bad_disc.status_code == 422
+
+    ok_disc = client.post(
+        f"/lotes/{l1_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 4,
+            "quilates_entregados": 7.0,
+            "cerrar_lote": True,
+            "motivo_discrepancia": "2 piedras fracturadas devueltas en polvo",
+        },
+        headers=auth_headers_operador,
+    )
+    assert ok_disc.status_code == 200
+    l1_closed = client.get(f"/lotes/{l1_id}", headers=auth_headers_admin).json()
+    assert l1_closed["estado_granel"] == "Entregado"
+    assert l1_closed["piedras_entregadas"] == 8
+    assert l1_closed["quilates_entregados"] == 15.0
+    assert l1_closed["total_facturar"] == 750000.0
+
+    # 8. Entrega total de Lote 2 (Fina) con piedra_ids -> piedras pasan a Entregado
+    e2 = client.post(
+        f"/lotes/{l2_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 2,
+            "quilates_entregados": 5.0,
+            "piedra_ids": l2_piedras,
+            "notas": "Entrega total lote fino",
+        },
+        headers=auth_headers_admin,
+    )
+    assert e2.status_code == 200
+    l2_closed = client.get(f"/lotes/{l2_id}", headers=auth_headers_admin).json()
+    assert l2_closed["estado_granel"] == "Entregado"
+    assert l2_closed["total_facturar"] == 500000.0
+    assert all(p["estado_actual"] == "Entregado" for p in l2_closed["piedras"])
+
+    # 9. Cerrar OT deriva totales y suma total_facturar de los lotes (750k + 500k = 1.25M)
+    ot_close = client.put(f"/ordenes/{ot_id}/cerrar", json={}, headers=auth_headers_admin)
+    assert ot_close.status_code == 200
+    ot_data = ot_close.json()
+    assert ot_data["estado"] == "Entregada"
+    assert ot_data["piedras_entregadas"] == 10
+    assert ot_data["quilates_entregados"] == 20.0
+    assert ot_data["total_facturar"] == 1250000.0

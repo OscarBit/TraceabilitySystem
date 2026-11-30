@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Enum, Text
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Enum, Text, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from .database import Base
@@ -66,12 +66,56 @@ class Lote(Base):
     qr_token = Column(String(255), nullable=True)
     is_active = Column(Integer, default=1)  # 1 for active, 0 for rejected
     motivo_anulacion = Column(Text, nullable=True)
+    valor_por_quilate = Column(Float, nullable=True)
+    quilates_entregados = Column(Float, default=0.0, nullable=False)
+    piedras_entregadas = Column(Integer, default=0, nullable=False)
+    total_facturar = Column(Float, nullable=True)
+    foto_url = Column(String(1024), nullable=True)
+    motivo_discrepancia = Column(Text, nullable=True)
+    fecha_entrega = Column(DateTime, nullable=True)
 
     cliente = relationship("Persona", foreign_keys=[cliente_id])
     responsable = relationship("Persona", foreign_keys=[responsable_id])
     portador = relationship("Persona", foreign_keys=[portador_id])
     piedras = relationship("Piedra", back_populates="lote")
     orden_trabajo = relationship("OrdenTrabajo", back_populates="lotes", foreign_keys=[orden_trabajo_id])
+    entregas = relationship("EntregaLote", back_populates="lote", order_by="EntregaLote.fecha_entrega.asc()")
+    notas = relationship("NotaLote", back_populates="lote", order_by="NotaLote.fecha_creacion.asc()")
+
+
+class EntregaLote(Base):
+    __tablename__ = "entregas_lote"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lote_id = Column(String(50), ForeignKey("lotes.id"), nullable=False, index=True)
+    portador_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
+    responsable_entrega_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
+    piedras_entregadas = Column(Integer, nullable=False)
+    quilates_entregados = Column(Float, nullable=False)
+    foto_url = Column(String(1024), nullable=True)
+    notas = Column(Text, nullable=True)
+    identidad_verificada = Column(Boolean, default=True, nullable=False)
+    fecha_entrega = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    lote = relationship("Lote", back_populates="entregas")
+    portador = relationship("Persona", foreign_keys=[portador_id])
+    responsable_entrega = relationship("Persona", foreign_keys=[responsable_entrega_id])
+
+
+class NotaLote(Base):
+    __tablename__ = "notas_lote"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lote_id = Column(String(50), ForeignKey("lotes.id"), nullable=False, index=True)
+    autor_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
+    entrega_id = Column(Integer, ForeignKey("entregas_lote.id"), nullable=True)
+    contenido = Column(Text, nullable=False)
+    fecha_creacion = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    fecha_actualizacion = Column(DateTime, nullable=True)
+
+    lote = relationship("Lote", back_populates="notas")
+    autor = relationship("Persona", foreign_keys=[autor_id])
+    entrega = relationship("EntregaLote", foreign_keys=[entrega_id])
 
 
 class OrdenTrabajo(Base):

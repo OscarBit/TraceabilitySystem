@@ -237,6 +237,66 @@ entities:
         Tallador: r
         Cliente: r
         Portador: none
+      valor_por_quilate:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      quilates_entregados:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      piedras_entregadas:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      total_facturar:
+        Administrador: rw
+        Operador: none
+        Tallador: none
+        Cliente: r
+        Portador: none
+      foto_url:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      motivo_discrepancia:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      fecha_entrega:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      ultima_nota:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      notas:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      entregas:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
       piedras:
         Administrador: r
         Operador: r
@@ -619,6 +679,144 @@ entities:
       fecha_actualizacion:
         Administrador: rw
         Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+
+  EntregaLote:
+    model: app.models.EntregaLote
+    schemas:
+      - app.schemas.base.EntregaLoteResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      lote_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      portador_id:
+        Administrador: rw
+        Operador: rw
+        Tallador: none
+        Cliente: r
+        Portador: r
+      portador_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: r
+      portador_cedula:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: none
+        Portador: r
+      responsable_entrega_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      responsable_entrega_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      piedras_entregadas:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      quilates_entregados:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      foto_url:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      notas:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      identidad_verificada:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: r
+      fecha_entrega:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+
+  NotaLote:
+    model: app.models.NotaLote
+    schemas:
+      - app.schemas.base.NotaLoteResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      lote_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      autor_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      autor_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      entrega_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      contenido:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      fecha_creacion:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      fecha_actualizacion:
+        Administrador: rw
+        Operador: rw
         Tallador: r
         Cliente: r
         Portador: none
