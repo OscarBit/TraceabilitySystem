@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (CR-2026-009 — Rediseño del Documento Contable de OT)
+- **Documento Contable (`OrdenTrabajoViewer.jsx`)**:
+  - Rediseño en bloques estructurados para facturación (Encabezado, Identificación Fiscal/Cumplimiento, Balance de Material y Liquidación, Desglose por Tratamiento Gemológico en tabla compacta 4×3, Observaciones y Detalle de Lotes al final).
+  - Regla de tarifa por quilate: se muestra `Valor por quilate` en el resumen (y CSV) únicamente cuando la OT tiene 1 solo lote activo; en OTs multilote se omite del resumen y se desglosa por lote al final.
+  - Aislamiento de impresión (`printMode`): los **Códigos QR de Lotes** permanecen visibles en la interfaz web y ocultos en la impresión/PDF del documento contable (`print:hidden`), manteniendo funcional el botón independiente **Reimprimir QRs**.
+
 ### Added (CR-2026-008 / ADR-008 — Ingreso a Granel por Conteo Estimado)
 - **Conteo Estimado en Lotes a Granel (`RN-13`)**:
   - Soporte en `Lote` para `modo_conteo` (`Especifico` | `Estimado`) y `peso_piedra_muestra_ct` (exclusivo para calidades `Comercial_A/B/C`; rechazado en `Fina` con `HTTP 422`), calculando `cantidad_piedras = max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`.

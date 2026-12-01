@@ -13,6 +13,8 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-009 — Rediseño del Documento Contable de OT (`RN-08`, Dec 2026)**:
+  - Redesigned `Detalles Facturación` in `OrdenTrabajoViewer.jsx` for accounting readability: shows `Valor por quilate` in the summary/CSV only for single-lot OTs, omits it on multi-lot OTs with the itemized lot table at the bottom, and isolates lot QR codes from accounting printouts (`printMode`).
 - **CR-2026-008 / ADR-008 — Ingreso a Granel por Conteo Estimado (`RN-13`, Dec 2026)**:
   - Added `ModoConteoLote` (`Especifico` | `Estimado`) and `peso_piedra_muestra_ct` to `Lote` (with non-destructive migration in `migrations.py` and RBAC entries in `entity_field_access.yaml`).
   - Bulk lots (`Comercial_A/B/C`) can now be registered by estimated stone count (`max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`), delivered with more or fewer stones than estimated, and closed manually (`cerrar_lote`) without mandatory `motivo_discrepancia`, while strictly preserving `quilates_entregados <= peso_total_ct`.

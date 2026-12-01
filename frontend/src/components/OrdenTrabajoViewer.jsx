@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
@@ -23,6 +24,18 @@ export default function OrdenTrabajoViewer() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [identidadVerificada, setIdentidadVerificada] = useState(false);
+  const [printMode, setPrintMode] = useState('accounting');
+
+  const handlePrintAccounting = () => {
+    flushSync(() => setPrintMode('accounting'));
+    window.print();
+  };
+
+  const handlePrintQRs = () => {
+    flushSync(() => setPrintMode('qrs'));
+    window.print();
+    setPrintMode('accounting');
+  };
 
   const [form, setForm] = useState({
     rucom: '',
@@ -182,10 +195,14 @@ export default function OrdenTrabajoViewer() {
 
   const handleExportCSV = () => {
     if (!ot) return;
+    const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
+    const isSingleLot = activeLotes.length === 1;
+    const singleLotValorCt = isSingleLot ? (activeLotes[0].valor_por_quilate ?? ot.valor_por_quilate ?? '') : '';
+
     const rows = [
       ['Campo', 'Valor'],
       ['Orden de Trabajo', ot.id],
-      ['Lote', ot.lote_id],
+      ['Lote Principal', ot.lote_id || ''],
       ['Cliente', ot.cliente_nombre || ''],
       ['Tipo Documento', ot.cliente_tipo_documento || ''],
       ['Nit/CC', ot.cliente_cedula || ''],
@@ -206,7 +223,7 @@ export default function OrdenTrabajoViewer() {
       ['Total quilates Sin Especificar', ot.quilates_sin_especificar ?? ''],
       ['Total piedras Sin Tratamiento', ot.piedras_sin_tratamiento ?? ''],
       ['Total quilates Sin Tratamiento', ot.quilates_sin_tratamiento ?? ''],
-      ['Valor por quilate', ot.valor_por_quilate ?? ''],
+      ...(isSingleLot ? [['Valor por quilate', singleLotValorCt]] : []),
       ['Total a facturar', ot.total_facturar ?? ''],
       ['Fecha recepción', ot.fecha_recepcion ? new Date(ot.fecha_recepcion).toLocaleDateString('es-CO') : ''],
       ['Fecha entrega', ot.fecha_entrega ? new Date(ot.fecha_entrega).toLocaleDateString('es-CO') : ''],
@@ -214,6 +231,22 @@ export default function OrdenTrabajoViewer() {
       ['Nota Proceso', ot.nota_proceso || ''],
       ['Nota Figuras', ot.nota_figuras || ''],
     ];
+
+    if (activeLotes.length > 0) {
+      rows.push([]);
+      rows.push(['Detalle de Lotes', 'Lote', 'Material', 'Valor / ct', 'Quilates Entregados', 'Subtotal']);
+      activeLotes.forEach((l, idx) => {
+        rows.push([
+          `Lote ${idx + 1}`,
+          l.id,
+          `${l.tipo_piedra || ''} (${(l.calidad || '').replace('_', ' ')})`,
+          l.valor_por_quilate ?? '',
+          l.quilates_entregados ?? 0,
+          l.total_facturar ?? '',
+        ]);
+      });
+    }
+
     const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -271,7 +304,7 @@ export default function OrdenTrabajoViewer() {
           )}
           {isAdmin && (
             <>
-              <button onClick={() => window.print()} className="bg-gray-700 hover:bg-gray-600 text-white font-bold px-4 py-2 rounded-lg text-sm cursor-pointer">
+              <button onClick={handlePrintAccounting} className="bg-gray-700 hover:bg-gray-600 text-white font-bold px-4 py-2 rounded-lg text-sm cursor-pointer">
                 Imprimir / PDF Contable
               </button>
               <button onClick={handleExportCSV} className="bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg text-sm cursor-pointer">
@@ -360,12 +393,15 @@ export default function OrdenTrabajoViewer() {
           : window.location.origin;
         const activeLotes = ot.lotes.filter((l) => l.is_active !== 0);
         return (
-          <div className="border border-gray-700 print:border-black rounded-xl p-4 bg-gray-900/30 print:bg-white print:text-black space-y-3">
+          <div
+            data-testid="qr-lotes-section"
+            className={`border border-gray-700 print:border-black rounded-xl p-4 bg-gray-900/30 print:bg-white print:text-black space-y-3 ${printMode === 'qrs' ? '' : 'print:hidden'}`}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-gray-300 print:text-black">Códigos QR de Lotes ({activeLotes.length})</h3>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={handlePrintQRs}
                 className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer print:hidden"
               >
                 Reimprimir QRs
@@ -390,102 +426,216 @@ export default function OrdenTrabajoViewer() {
       })()}
 
       {/* Reporte Contable ("Detalles Facturación") */}
-      <div className="border border-gray-700 print:border-black rounded-xl overflow-hidden bg-background/40 print:bg-white print:text-black">
-        <div className="bg-gray-800 print:bg-gray-200 text-center font-bold py-2 border-b border-gray-700 print:border-black">
-          Detalles Facturación · {ot.id} ({ot.lote_id})
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-700 print:divide-black text-sm">
-          <table className="w-full">
-            <tbody className="divide-y divide-gray-700 print:divide-black">
-              <tr><td className="p-2 font-semibold">Total en quilates recibidos</td><td className="p-2 text-right font-mono">{ot.quilates_recibidos}</td></tr>
-              <tr><td className="p-2 font-semibold">Total en piedras recibidos</td><td className="p-2 text-right font-mono">{ot.piedras_recibidas}</td></tr>
-              <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en quilates entregados</td><td className="p-2 text-right font-mono font-bold">{ot.quilates_entregados ?? '-'}</td></tr>
-              <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en piedras entregados</td><td className="p-2 text-right font-mono font-bold">{ot.piedras_entregadas ?? '-'}</td></tr>
-              <tr><td className="p-2">Total piedras con Aceite/Resina no endurecida</td><td className="p-2 text-right font-mono">{ot.piedras_aceite_resina_no_endurecida ?? '-'}</td></tr>
-              <tr><td className="p-2">Total quilates con Aceite/Resina no endurecida</td><td className="p-2 text-right font-mono">{ot.quilates_aceite_resina_no_endurecida ?? '-'}</td></tr>
-              <tr><td className="p-2">Total piedras con Resina endurecida</td><td className="p-2 text-right font-mono">{ot.piedras_resina_endurecida ?? '-'}</td></tr>
-              <tr><td className="p-2">Total quilates con Resina endurecida</td><td className="p-2 text-right font-mono">{ot.quilates_resina_endurecida ?? '-'}</td></tr>
-              <tr><td className="p-2">Total piedras Sin Especificar</td><td className="p-2 text-right font-mono">{ot.piedras_sin_especificar ?? '-'}</td></tr>
-              <tr><td className="p-2">Total quilates Sin Especificar</td><td className="p-2 text-right font-mono">{ot.quilates_sin_especificar ?? '-'}</td></tr>
-              <tr><td className="p-2">Total piedras Sin Tratamiento</td><td className="p-2 text-right font-mono">{ot.piedras_sin_tratamiento ?? '-'}</td></tr>
-              <tr><td className="p-2">Total quilates Sin Tratamiento</td><td className="p-2 text-right font-mono">{ot.quilates_sin_tratamiento ?? '-'}</td></tr>
-            </tbody>
-          </table>
+      {(() => {
+        const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
+        const isSingleLot = activeLotes.length === 1;
+        const singleLotValorCt = isSingleLot ? (activeLotes[0].valor_por_quilate ?? ot.valor_por_quilate) : null;
+        const hasEstimatedLot = activeLotes.some((l) => l.modo_conteo === 'Estimado');
+        const totalCalculado = activeLotes.reduce((acc, l) => acc + (Number(l.total_facturar) || 0), 0);
+        const totalMostrar = ot.total_facturar != null ? ot.total_facturar : totalCalculado;
 
-          <table className="w-full">
-            <tbody className="divide-y divide-gray-700 print:divide-black">
-              <tr><td className="p-2 font-semibold">Cliente</td><td className="p-2 text-right">{ot.cliente_nombre || '-'}</td></tr>
-              <tr><td className="p-2 font-semibold">Nit/CC</td><td className="p-2 text-right font-mono">{ot.cliente_tipo_documento ? `${ot.cliente_tipo_documento} ` : ''}{ot.cliente_cedula || '-'}</td></tr>
-              <tr><td className="p-2 font-semibold">Tipo de piedra</td><td className="p-2 text-right">{ot.tipo_piedra || 'Esmeralda'} ({(ot.calidad || 'Fina').replace('_', ' ')})</td></tr>
-              <tr><td className="p-2 font-semibold">Responsable Entrega (CC)</td><td className="p-2 text-right">{ot.responsable_entrega_nombre ? `${ot.responsable_entrega_nombre} - ${ot.responsable_entrega_cedula || 'S/C'}` : '-'}</td></tr>
-              <tr><td className="p-2 font-semibold">RUCOM</td><td className="p-2 text-right font-mono">{ot.rucom || '-'}</td></tr>
-              {isAdmin && (
-                <>
-                  <tr><td className="p-2 font-semibold">Valor por quilate</td><td className="p-2 text-right font-mono">{formatCOP(ot.valor_por_quilate)}</td></tr>
-                  <tr><td className="p-2 font-semibold">Correo</td><td className="p-2 text-right">{ot.cliente_email || '-'}</td></tr>
-                  <tr><td className="p-2 font-bold text-emerald-400 print:text-black">Total</td><td className="p-2 text-right font-mono font-bold text-base">{formatCOP(ot.total_facturar)}</td></tr>
-                </>
-              )}
-              <tr><td className="p-2 font-semibold">Fecha recepción</td><td className="p-2 text-right">{ot.fecha_recepcion ? new Date(ot.fecha_recepcion).toLocaleDateString('es-CO') : '-'}</td></tr>
-              <tr><td className="p-2 font-semibold">Fecha entrega</td><td className="p-2 text-right">{ot.fecha_entrega ? new Date(ot.fecha_entrega).toLocaleDateString('es-CO') : '-'}</td></tr>
-              {isAdmin && (
-                <tr><td className="p-2 font-semibold">Fecha facturación</td><td className="p-2 text-right">{ot.fecha_facturacion ? new Date(ot.fecha_facturacion).toLocaleDateString('es-CO') : '-'}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {(ot.nota_proceso || ot.nota_figuras) && (
-          <div className="border-t border-gray-700 print:border-black p-4 space-y-3 text-sm">
-            {ot.nota_proceso && <p className="whitespace-pre-line">{ot.nota_proceso}</p>}
-            {ot.nota_figuras && <p className="whitespace-pre-line">{ot.nota_figuras}</p>}
-          </div>
-        )}
-
-        {/* Tabla estilo factura desglosada por ítem (Lote 1, Lote 2, ...) */}
-        {isAdmin && ot.lotes && ot.lotes.some((l) => l.is_active !== 0) && (() => {
-          const activeLotes = ot.lotes.filter((l) => l.is_active !== 0);
-          const totalCalculado = activeLotes.reduce((acc, l) => acc + (Number(l.total_facturar) || 0), 0);
-          const totalMostrar = ot.total_facturar != null ? ot.total_facturar : totalCalculado;
-          return (
-            <div className="border-t border-gray-700 print:border-black p-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-300 print:text-black mb-2">
-                Desglose de Facturación por Lote
-              </h4>
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-800/70 print:bg-gray-200 border-b border-gray-700 print:border-black">
-                    <th className="p-2 text-left">Ítem</th>
-                    <th className="p-2 text-left">Lote</th>
-                    <th className="p-2 text-right">Valor / ct</th>
-                    <th className="p-2 text-right">Quilates Entregados</th>
-                    <th className="p-2 text-right">Subtotal Lote</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-700 print:divide-black">
-                  {activeLotes.map((l, idx) => (
-                    <tr key={l.id}>
-                      <td className="p-2 font-semibold">Lote {idx + 1}</td>
-                      <td className="p-2 font-mono">{l.id} ({l.tipo_piedra})</td>
-                      <td className="p-2 text-right font-mono">{formatCOP(l.valor_por_quilate)}</td>
-                      <td className="p-2 text-right font-mono">{l.quilates_entregados ?? 0} ct</td>
-                      <td className="p-2 text-right font-mono font-bold">{formatCOP(l.total_facturar)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-gray-600 print:border-black bg-gray-800/40 print:bg-gray-100">
-                    <td colSpan="4" className="p-2 text-right font-bold uppercase">Total OT</td>
-                    <td className="p-2 text-right font-mono font-bold text-sm text-emerald-400 print:text-black">
-                      {formatCOP(totalMostrar)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+        return (
+          <div
+            data-testid="documento-contable"
+            className={`border border-gray-700 print:border-black rounded-xl overflow-hidden bg-background/40 print:bg-white print:text-black ${printMode === 'qrs' ? 'print:hidden' : ''}`}
+          >
+            {/* 1. Encabezado del Comprobante */}
+            <div className="bg-gray-800 print:bg-gray-200 px-5 py-3 border-b border-gray-700 print:border-black flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-gray-400 print:text-gray-700 font-semibold">
+                  Documento Contable · Liquidación de Servicio
+                </p>
+                <h3 className="text-base font-bold text-white print:text-black">
+                  Detalles Facturación · <span className="font-mono">{ot.id}</span>
+                  {ot.lote_id ? <span className="text-sm font-normal text-gray-300 print:text-gray-800"> ({ot.lote_id})</span> : null}
+                </h3>
+              </div>
+              <div className="text-right text-xs">
+                <p className="font-semibold text-gray-200 print:text-black">Estado: {ot.estado}</p>
+                {isAdmin && (
+                  <p className="text-gray-400 print:text-gray-700">
+                    Fecha facturación: {ot.fecha_facturacion ? new Date(ot.fecha_facturacion).toLocaleDateString('es-CO') : '-'}
+                  </p>
+                )}
+              </div>
             </div>
-          );
-        })()}
-      </div>
+
+            <div className="p-5 space-y-5 text-sm">
+              {/* 2. Identificación Fiscal y Cumplimiento */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 break-inside-avoid">
+                <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden">
+                  <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                    Datos del Cliente (Facturación)
+                  </div>
+                  <table className="w-full text-xs">
+                    <tbody className="divide-y divide-gray-700/70 print:divide-gray-300">
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Cliente / Razón Social</td><td className="p-2 text-right font-semibold">{ot.cliente_nombre || '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Nit / CC</td><td className="p-2 text-right font-mono">{ot.cliente_tipo_documento ? `${ot.cliente_tipo_documento} ` : ''}{ot.cliente_cedula || '-'}</td></tr>
+                      {isAdmin && (
+                        <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Correo electrónico</td><td className="p-2 text-right">{ot.cliente_email || '-'}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden">
+                  <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                    Cumplimiento y Fechas
+                  </div>
+                  <table className="w-full text-xs">
+                    <tbody className="divide-y divide-gray-700/70 print:divide-gray-300">
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">RUCOM</td><td className="p-2 text-right font-mono">{ot.rucom || '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Responsable Entrega (CC)</td><td className="p-2 text-right">{ot.responsable_entrega_nombre ? `${ot.responsable_entrega_nombre} - ${ot.responsable_entrega_cedula || 'S/C'}` : '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Fecha recepción / entrega</td><td className="p-2 text-right font-mono">{ot.fecha_recepcion ? new Date(ot.fecha_recepcion).toLocaleDateString('es-CO') : '-'} / {ot.fecha_entrega ? new Date(ot.fecha_entrega).toLocaleDateString('es-CO') : '-'}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 3. Balance de Material y Liquidación */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 break-inside-avoid">
+                <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden">
+                  <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                    Resumen de Material
+                  </div>
+                  <table className="w-full text-xs">
+                    <tbody className="divide-y divide-gray-700/70 print:divide-gray-300">
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Tipo de piedra / Calidad</td><td className="p-2 text-right">{ot.tipo_piedra || 'Esmeralda'} ({(ot.calidad || 'Fina').replace('_', ' ')})</td></tr>
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Total en quilates recibidos</td><td className="p-2 text-right font-mono">{ot.quilates_recibidos}</td></tr>
+                      <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Total en piedras recibidos</td><td className="p-2 text-right font-mono">{hasEstimatedLot ? `~${ot.piedras_recibidas}` : ot.piedras_recibidas}</td></tr>
+                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en quilates entregados</td><td className="p-2 text-right font-mono font-bold">{ot.quilates_entregados ?? '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en piedras entregados</td><td className="p-2 text-right font-mono font-bold">{ot.piedras_entregadas ?? '-'}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {isAdmin && (
+                  <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden flex flex-col justify-between">
+                    <div>
+                      <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                        Liquidación Contable
+                      </div>
+                      <table className="w-full text-xs">
+                        <tbody className="divide-y divide-gray-700/70 print:divide-gray-300">
+                          <tr>
+                            <td className="p-2 font-semibold text-gray-300 print:text-black">Lotes facturados</td>
+                            <td className="p-2 text-right font-mono">{activeLotes.length}</td>
+                          </tr>
+                          {isSingleLot && (
+                            <tr>
+                              <td className="p-2 font-semibold text-gray-300 print:text-black">Valor por quilate</td>
+                              <td className="p-2 text-right font-mono">{formatCOP(singleLotValorCt)}</td>
+                            </tr>
+                          )}
+                          <tr className="bg-emerald-950/20 print:bg-gray-100">
+                            <td className="p-3 font-bold text-emerald-400 print:text-black text-sm">Total a Facturar</td>
+                            <td className="p-3 text-right font-mono font-bold text-base text-emerald-400 print:text-black">{formatCOP(totalMostrar)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    {!isSingleLot && activeLotes.length > 1 && (
+                      <p className="px-3 py-2 text-[11px] text-gray-400 print:text-gray-700 border-t border-gray-700/60 print:border-gray-300">
+                        Orden multilote: las tarifas individuales por quilate se detallan al final del documento.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Desglose por Tratamiento Gemológico */}
+              <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden break-inside-avoid">
+                <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                  Desglose por Tratamiento Gemológico
+                </div>
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-gray-800/40 print:bg-gray-50 border-b border-gray-700 print:border-black">
+                      <th className="p-2 text-left">Categoría de Tratamiento</th>
+                      <th className="p-2 text-right">Piedras</th>
+                      <th className="p-2 text-right">Quilates (ct)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-700/70 print:divide-gray-300">
+                    <tr>
+                      <td className="p-2">Aceite / Resina no endurecida</td>
+                      <td className="p-2 text-right font-mono">{ot.piedras_aceite_resina_no_endurecida ?? '-'}</td>
+                      <td className="p-2 text-right font-mono">{ot.quilates_aceite_resina_no_endurecida ?? '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2">Resina endurecida</td>
+                      <td className="p-2 text-right font-mono">{ot.piedras_resina_endurecida ?? '-'}</td>
+                      <td className="p-2 text-right font-mono">{ot.quilates_resina_endurecida ?? '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2">Sin especificar</td>
+                      <td className="p-2 text-right font-mono">{ot.piedras_sin_especificar ?? '-'}</td>
+                      <td className="p-2 text-right font-mono">{ot.quilates_sin_especificar ?? '-'}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2">Sin tratamiento</td>
+                      <td className="p-2 text-right font-mono">{ot.piedras_sin_tratamiento ?? '-'}</td>
+                      <td className="p-2 text-right font-mono">{ot.quilates_sin_tratamiento ?? '-'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 5. Notas Contables y de Proceso */}
+              {(ot.nota_proceso || ot.nota_figuras) && (
+                <div className="border border-gray-700 print:border-black rounded-lg p-3 space-y-2 text-xs break-inside-avoid">
+                  <p className="font-bold uppercase tracking-wider text-gray-300 print:text-black">Observaciones</p>
+                  {ot.nota_proceso && <p className="whitespace-pre-line">{ot.nota_proceso}</p>}
+                  {ot.nota_figuras && <p className="whitespace-pre-line">{ot.nota_figuras}</p>}
+                </div>
+              )}
+
+              {/* 6. Detalle de Lotes al Final (Ítems de Facturación) */}
+              {isAdmin && activeLotes.length > 0 && (
+                <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden break-inside-avoid">
+                  <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                    Detalle de Lotes (Desglose de Facturación por Lote)
+                  </div>
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-gray-800/40 print:bg-gray-200 border-b border-gray-700 print:border-black">
+                        <th className="p-2 text-left">Ítem</th>
+                        <th className="p-2 text-left">Lote</th>
+                        <th className="p-2 text-left">Material / Calidad</th>
+                        <th className="p-2 text-right">Piedras Entreg.</th>
+                        <th className="p-2 text-right">Valor / ct</th>
+                        <th className="p-2 text-right">Quilates Entregados</th>
+                        <th className="p-2 text-right">Subtotal Lote</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-700 print:divide-gray-300">
+                      {activeLotes.map((l, idx) => (
+                        <tr key={l.id}>
+                          <td className="p-2 font-semibold">Lote {idx + 1}</td>
+                          <td className="p-2 font-mono">{l.id}</td>
+                          <td className="p-2">{l.tipo_piedra} ({(l.calidad || '').replace('_', ' ')})</td>
+                          <td className="p-2 text-right font-mono">{l.piedras_entregadas ?? 0}</td>
+                          <td className="p-2 text-right font-mono">{formatCOP(l.valor_por_quilate)}</td>
+                          <td className="p-2 text-right font-mono">{l.quilates_entregados ?? 0} ct</td>
+                          <td className="p-2 text-right font-mono font-bold">{formatCOP(l.total_facturar)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-gray-600 print:border-black bg-gray-800/40 print:bg-gray-100">
+                        <td colSpan="6" className="p-2 text-right font-bold uppercase">Total OT</td>
+                        <td className="p-2 text-right font-mono font-bold text-sm text-emerald-400 print:text-black">
+                          {formatCOP(totalMostrar)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Formulario de Cierre / Entrega (si Abierta) */}
       {ot.estado === 'Abierta' && (() => {

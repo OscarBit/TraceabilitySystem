@@ -97,6 +97,9 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
       expect(screen.getByText('Lote 1')).toBeInTheDocument();
       expect(screen.getByText('Lote 2')).toBeInTheDocument();
       expect(screen.getByText(/Códigos QR de Lotes/i)).toBeInTheDocument();
+      expect(screen.getByTestId('qr-lotes-section')).toHaveClass('print:hidden');
+      expect(screen.queryByText('Valor por quilate')).not.toBeInTheDocument();
+      expect(screen.getByText(/Orden multilote/i)).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Reimprimir QRs/i }));
@@ -202,6 +205,53 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
     fireEvent.click(closeBtn);
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith('/ordenes/OT-2026-003/cerrar', expect.objectContaining({ method: 'PUT' }));
+    });
+  });
+
+  it('shows Valor por quilate in accounting summary for single-lot OT even when ot.valor_por_quilate is null', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: 'OT-2026-004',
+        lote_id: 'TRZ-2026-030',
+        estado: 'Entregada',
+        quilates_recibidos: 100,
+        piedras_recibidas: 25,
+        quilates_entregados: 40,
+        piedras_entregadas: 25,
+        valor_por_quilate: null,
+        total_facturar: 3000000,
+        cliente_nombre: 'Cliente Único',
+        lotes: [
+          {
+            id: 'TRZ-2026-030',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Fina',
+            cantidad_piedras: 25,
+            peso_total_ct: 100,
+            piedras_entregadas: 25,
+            quilates_entregados: 40,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: 75000,
+            total_facturar: 3000000,
+          },
+        ],
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/ordenes/OT-2026-004']}>
+        <Routes>
+          <Route path="/ordenes/:id" element={<OrdenTrabajoViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Valor por quilate')).toBeInTheDocument();
+      expect(screen.getByTestId('documento-contable')).toHaveTextContent('75.000,00');
+      expect(screen.queryByText(/Orden multilote/i)).not.toBeInTheDocument();
     });
   });
 });
