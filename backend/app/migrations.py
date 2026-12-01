@@ -40,6 +40,10 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN motivo_discrepancia TEXT"))
             if "fecha_entrega" not in lote_cols:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN fecha_entrega DATETIME"))
+            if "modo_conteo" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN modo_conteo VARCHAR(20) NOT NULL DEFAULT 'Especifico'"))
+            if "peso_piedra_muestra_ct" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN peso_piedra_muestra_ct FLOAT"))
 
         if "ordenes_trabajo" in inspector.get_table_names():
             ot_cols = {col["name"] for col in inspector.get_columns("ordenes_trabajo")}

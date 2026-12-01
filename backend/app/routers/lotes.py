@@ -11,6 +11,7 @@ from app.models import (
     HistorialEstadoPiedra,
     RolPersona,
     CalidadLote,
+    ModoConteoLote,
     OrdenTrabajo,
     EstadoOrdenTrabajo,
     EntregaLote,
@@ -119,6 +120,8 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         "peso_total_ct": lote.peso_total_ct,
         "tipo_piedra": lote.tipo_piedra,
         "calidad": lote.calidad,
+        "modo_conteo": lote.modo_conteo or ModoConteoLote.Especifico,
+        "peso_piedra_muestra_ct": lote.peso_piedra_muestra_ct,
         "estado_granel": lote.estado_granel,
         "responsable_id": lote.responsable_id,
         "portador_id": lote.portador_id,
@@ -197,6 +200,8 @@ def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_us
         peso_total_ct=lote_data.peso_total_ct,
         tipo_piedra=lote_data.tipo_piedra.strip() or "Esmeralda",
         calidad=lote_data.calidad,
+        modo_conteo=lote_data.modo_conteo,
+        peso_piedra_muestra_ct=lote_data.peso_piedra_muestra_ct,
         estado_granel="Recibido",
         responsable_id=lote_data.responsable_id,
         portador_id=lote_data.portador_id,
@@ -233,6 +238,9 @@ def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_us
             "qr_token": lote_qr,
             "tipo_piedra": nuevo_lote.tipo_piedra,
             "calidad": nuevo_lote.calidad,
+            "modo_conteo": nuevo_lote.modo_conteo,
+            "peso_piedra_muestra_ct": nuevo_lote.peso_piedra_muestra_ct,
+            "cantidad_piedras": nuevo_lote.cantidad_piedras,
             "orden_trabajo_id": ot_id,
             "piedras_generadas": piedras_generadas,
         },
@@ -309,7 +317,7 @@ def update_lote_estado(
         if lote.estado_granel != "EnProceso":
             raise HTTPException(status_code=400, detail="Solo se pueden editar entregas parciales en estado 'EnProceso'")
         if data.piedras_entregadas is not None:
-            if data.piedras_entregadas > lote.cantidad_piedras:
+            if lote.modo_conteo != ModoConteoLote.Estimado and data.piedras_entregadas > lote.cantidad_piedras:
                 raise HTTPException(status_code=400, detail="Las piedras entregadas no pueden superar el total del lote")
             lote.piedras_entregadas = data.piedras_entregadas
         if data.quilates_entregados is not None:
@@ -421,10 +429,11 @@ def create_entrega_lote(
             detail="Solo puede retirar la mercancía el Portador autorizado en la recepción del lote",
         )
 
+    es_estimado = lote.modo_conteo == ModoConteoLote.Estimado
     new_piedras = (lote.piedras_entregadas or 0) + data.piedras_entregadas
     new_quilates = round((lote.quilates_entregados or 0.0) + data.quilates_entregados, 4)
 
-    if new_piedras > lote.cantidad_piedras:
+    if not es_estimado and new_piedras > lote.cantidad_piedras:
         raise HTTPException(
             status_code=400,
             detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total del lote ({lote.cantidad_piedras})",
@@ -490,16 +499,17 @@ def create_entrega_lote(
     lote.piedras_entregadas = new_piedras
     lote.quilates_entregados = new_quilates
 
-    if new_piedras == lote.cantidad_piedras:
+    if not es_estimado and new_piedras == lote.cantidad_piedras:
         lote.estado_granel = "Entregado"
         lote.fecha_entrega = now
     elif data.cerrar_lote:
-        if not data.motivo_discrepancia or not data.motivo_discrepancia.strip():
+        if not es_estimado and (not data.motivo_discrepancia or not data.motivo_discrepancia.strip()):
             raise HTTPException(
                 status_code=422,
                 detail="El motivo de discrepancia es obligatorio para cerrar el lote con menos piedras de las recibidas",
             )
-        lote.motivo_discrepancia = data.motivo_discrepancia.strip()
+        if data.motivo_discrepancia and data.motivo_discrepancia.strip():
+            lote.motivo_discrepancia = data.motivo_discrepancia.strip()
         lote.estado_granel = "Entregado"
         lote.fecha_entrega = now
     else:

@@ -169,4 +169,49 @@ describe('LoteViewer component (CR-2026-001)', () => {
 
     expect(screen.getByPlaceholderText(/Explica por qué se cierra con menos piedras/i)).toBeInTheDocument();
   });
+
+  it('allows closing an Estimado lote with more or fewer stones without requiring motivo_discrepancia', async () => {
+    const estimadoLote = {
+      ...baseLote,
+      modo_conteo: 'Estimado',
+      peso_piedra_muestra_ct: 4.7,
+      cantidad_piedras: 319,
+      peso_total_ct: 1500,
+    };
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockResolvedValue({ ok: true, json: async () => estimadoLote });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-010']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Registrar Entrega Parcial o Total')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Conteo estimado \(muestra 4\.7 ct\)/i)).toBeInTheDocument();
+
+    const piedrasInput = document.querySelector('input[type="number"][min="0"]');
+    const quilatesInput = document.querySelector('input[type="number"][step="0.01"]');
+    fireEvent.change(piedrasInput, { target: { value: '350' } });
+    fireEvent.change(quilatesInput, { target: { value: '1400' } });
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]); // identidad_verificada
+    fireEvent.click(checkboxes[1]); // cerrar_lote
+
+    expect(screen.queryByPlaceholderText(/Explica por qué se cierra con menos piedras/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar Entrega' }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/lotes/TRZ-2026-010/entregas',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+  });
 });

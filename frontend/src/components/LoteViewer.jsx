@@ -226,8 +226,9 @@ export default function LoteViewer() {
       return;
     }
 
+    const esEstimado = lote?.modo_conteo === 'Estimado';
     const totalAcumuladoPiedras = (lote.piedras_entregadas || 0) + piedrasNum;
-    const requiereDiscrepancia = cerrarLote && totalAcumuladoPiedras < lote.cantidad_piedras;
+    const requiereDiscrepancia = !esEstimado && cerrarLote && totalAcumuladoPiedras < lote.cantidad_piedras;
     if (requiereDiscrepancia && !motivoDiscrepancia.trim()) {
       alert('Debes ingresar el motivo de discrepancia al cerrar el lote con menos piedras de las recibidas');
       return;
@@ -314,11 +315,12 @@ export default function LoteViewer() {
   }
 
   const estadoActual = lote?.estado_granel || 'Recibido';
+  const esEstimado = lote?.modo_conteo === 'Estimado';
   const esEditable = lote && lote.is_active !== 0 && estadoActual !== 'Entregado';
   const piedrasRestantes = lote ? Math.max(0, (lote.cantidad_piedras || 0) - (lote.piedras_entregadas || 0)) : 0;
   const quilatesRestantes = lote ? Math.max(0, Number(((lote.peso_total_ct || 0) - (lote.quilates_entregados || 0)).toFixed(2))) : 0;
   const totalAcumuladoTrasEntrega = (lote?.piedras_entregadas || 0) + (parseInt(piedrasEntregadas || 0, 10) || 0);
-  const mostrarMotivoDiscrepancia = Boolean(cerrarLote && lote && totalAcumuladoTrasEntrega < lote.cantidad_piedras);
+  const mostrarMotivoDiscrepancia = Boolean(!esEstimado && cerrarLote && lote && totalAcumuladoTrasEntrega < lote.cantidad_piedras);
 
   const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
     ? import.meta.env.VITE_APP_URL
@@ -486,7 +488,14 @@ export default function LoteViewer() {
               </div>
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Piedras (Entreg./Total)</p>
-                <p className="text-lg font-bold text-white">{lote.piedras_entregadas ?? 0} / {lote.cantidad_piedras}</p>
+                <p className="text-lg font-bold text-white">
+                  {lote.piedras_entregadas ?? 0} / {esEstimado ? `~${lote.cantidad_piedras}` : lote.cantidad_piedras}
+                </p>
+                {esEstimado && (
+                  <p className="text-xs text-emerald-400">
+                    Conteo estimado{lote.peso_piedra_muestra_ct ? ` (muestra ${lote.peso_piedra_muestra_ct} ct)` : ''}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Quilates (Entreg./Total)</p>
@@ -702,11 +711,13 @@ export default function LoteViewer() {
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <label className="text-xs font-semibold text-gray-300">Piedras Entregadas (Máx {piedrasRestantes}) *</label>
+                      <label className="text-xs font-semibold text-gray-300">
+                        {esEstimado ? 'Piedras Entregadas (Conteo Estimado) *' : `Piedras Entregadas (Máx ${piedrasRestantes}) *`}
+                      </label>
                       <input
                         type="number"
                         min="0"
-                        max={piedrasRestantes}
+                        max={esEstimado ? undefined : piedrasRestantes}
                         required
                         value={piedrasEntregadas}
                         onChange={(e) => setPiedrasEntregadas(e.target.value)}
@@ -818,7 +829,11 @@ export default function LoteViewer() {
                         onChange={(e) => setCerrarLote(e.target.checked)}
                         className="w-4 h-4 accent-blue-500"
                       />
-                      <span>Cerrar lote con esta entrega (marcar como Entregado)</span>
+                      <span>
+                        {esEstimado
+                          ? 'Cerrar lote con esta entrega (cierre manual obligatorio en conteo estimado)'
+                          : 'Cerrar lote con esta entrega (marcar como Entregado)'}
+                      </span>
                     </label>
                   </div>
 

@@ -23,6 +23,10 @@ class CalidadLote(enum.Enum):
     Comercial_B = "Comercial_B"
     Comercial_C = "Comercial_C"
 
+class ModoConteoLote(enum.Enum):
+    Especifico = "Especifico"
+    Estimado = "Estimado"
+
 class EstadoOrdenTrabajo(enum.Enum):
     Abierta = "Abierta"
     Entregada = "Entregada"
@@ -59,6 +63,8 @@ class Lote(Base):
     peso_total_ct = Column(Float, nullable=False)
     tipo_piedra = Column(String(100), default="Esmeralda", nullable=False)
     calidad = Column(Enum(CalidadLote), default=CalidadLote.Fina, nullable=False)
+    modo_conteo = Column(Enum(ModoConteoLote), default=ModoConteoLote.Especifico, nullable=False)
+    peso_piedra_muestra_ct = Column(Float, nullable=True)
     estado_granel = Column(String(30), default="Recibido", nullable=False)
     responsable_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
     portador_id = Column(Integer, ForeignKey("personas.id"), nullable=True)

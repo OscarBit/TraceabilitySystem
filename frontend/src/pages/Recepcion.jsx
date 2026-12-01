@@ -32,6 +32,8 @@ export default function Recepcion() {
   const [pesoTotal, setPesoTotal] = useState('');
   const [tipoPiedra, setTipoPiedra] = useState('Esmeralda');
   const [calidad, setCalidad] = useState('Fina');
+  const [modoConteo, setModoConteo] = useState('Especifico');
+  const [pesoPiedraMuestra, setPesoPiedraMuestra] = useState('');
   const [loteGenerado, setLoteGenerado] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -118,12 +120,28 @@ export default function Recepcion() {
     }
   };
 
+  const esGranelEstimado = calidad !== 'Fina' && modoConteo === 'Estimado';
+  const pesoTotalNum = parseFloat(pesoTotal);
+  const pesoMuestraNum = parseFloat(pesoPiedraMuestra);
+  const cantidadEstimada =
+    esGranelEstimado && pesoTotalNum > 0 && pesoMuestraNum > 0 && pesoMuestraNum <= pesoTotalNum
+      ? Math.max(1, Math.floor(pesoTotalNum / pesoMuestraNum))
+      : null;
+
   const handleRegistrarLote = () => {
     const missingFields = [];
     if (!responsableId) missingFields.push('Operador que Recibe');
     if (!portadorId) missingFields.push('Portador que Entrega (con CC)');
-    if (cantidadPiedras < 1) missingFields.push('Cantidad de Piedras válida');
-    if (!pesoTotal || parseFloat(pesoTotal) <= 0) missingFields.push('Peso Total Estimado (> 0)');
+    if (!pesoTotal || pesoTotalNum <= 0) missingFields.push('Peso Total Estimado (> 0)');
+    if (esGranelEstimado) {
+      if (!pesoPiedraMuestra || Number.isNaN(pesoMuestraNum) || pesoMuestraNum <= 0) {
+        missingFields.push('Peso de Piedra Muestra válido (> 0 ct)');
+      } else if (pesoTotalNum > 0 && pesoMuestraNum > pesoTotalNum) {
+        missingFields.push('Peso de Piedra Muestra no puede superar el Peso Total');
+      }
+    } else if (cantidadPiedras < 1) {
+      missingFields.push('Cantidad de Piedras válida');
+    }
     if (missingFields.length > 0) {
       alert(`Error al generar lote:\n\n- ${missingFields.join('\n- ')}`);
       return;
@@ -140,11 +158,16 @@ export default function Recepcion() {
         cliente_id: ordenActiva.cliente_id || parseInt(clienteId, 10),
         responsable_id: parseInt(responsableId, 10),
         portador_id: parseInt(portadorId, 10),
-        cantidad_piedras: parseInt(cantidadPiedras, 10),
         peso_total_ct: parseFloat(pesoTotal),
         tipo_piedra: tipoPiedra.trim() || 'Esmeralda',
         calidad,
+        modo_conteo: esGranelEstimado ? 'Estimado' : 'Especifico',
       };
+      if (esGranelEstimado) {
+        payload.peso_piedra_muestra_ct = parseFloat(pesoPiedraMuestra);
+      } else {
+        payload.cantidad_piedras = parseInt(cantidadPiedras, 10);
+      }
       if (isAdmin && valorPorQuilate !== '' && valorPorQuilate != null) {
         payload.valor_por_quilate = parseFloat(valorPorQuilate);
       }
@@ -176,6 +199,8 @@ export default function Recepcion() {
     setLoteGenerado(null);
     setCantidadPiedras(1);
     setPesoTotal('');
+    setModoConteo('Especifico');
+    setPesoPiedraMuestra('');
     setValorPorQuilate('');
     setFotoUrl('');
   };
@@ -211,7 +236,9 @@ export default function Recepcion() {
             <p className="text-gray-400 print:text-gray-600 text-sm mt-1">
               {loteGenerado.calidad === 'Fina'
                 ? 'Este QR identifica el lote completo. Cada piedra tiene su QR individual.'
-                : 'Lote a granel comercial: trazabilidad agrupada únicamente por código de lote.'}
+                : loteGenerado.modo_conteo === 'Estimado'
+                  ? `Lote a granel por conteo estimado (~${loteGenerado.cantidad_piedras} piedras · muestra ${loteGenerado.peso_piedra_muestra_ct} ct): trazabilidad agrupada por código de lote.`
+                  : 'Lote a granel comercial: trazabilidad agrupada únicamente por código de lote.'}
             </p>
             <div className="mt-4 p-4 bg-white inline-block rounded-lg">
               <QRCodeSVG value={`${appBaseUrl}/lotes/${loteGenerado.id}${loteGenerado.qr_token ? `?token=${loteGenerado.qr_token}` : ''}`} size={128} />
@@ -329,7 +356,18 @@ export default function Recepcion() {
             </div>
             <div>
               <label className="text-sm font-semibold text-gray-300">Calidad del Lote</label>
-              <select value={calidad} onChange={(e) => setCalidad(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500">
+              <select
+                value={calidad}
+                onChange={(e) => {
+                  const nextCalidad = e.target.value;
+                  setCalidad(nextCalidad);
+                  if (nextCalidad === 'Fina') {
+                    setModoConteo('Especifico');
+                    setPesoPiedraMuestra('');
+                  }
+                }}
+                className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500"
+              >
                 <option value="Fina">Fina (Alto valor · Trazabilidad por piedra)</option>
                 <option value="Comercial_A">Comercial A (Granel · Solo QR de lote)</option>
                 <option value="Comercial_B">Comercial B (Granel · Solo QR de lote)</option>
@@ -338,11 +376,61 @@ export default function Recepcion() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-semibold text-gray-300">Cantidad de Piedras</label>
-              <input type="number" min="1" value={cantidadPiedras} onChange={(e) => setCantidadPiedras(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
+          {calidad !== 'Fina' && (
+            <div className="p-4 rounded-xl bg-blue-950/30 border border-blue-500/30 space-y-2">
+              <label className="text-xs font-semibold text-blue-300 uppercase tracking-wider block">
+                Modo de Conteo del Lote a Granel
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer text-sm ${modoConteo === 'Especifico' ? 'border-blue-500 bg-blue-900/30 text-white' : 'border-gray-700 bg-gray-900/40 text-gray-300'}`}>
+                  <input
+                    type="radio"
+                    name="modoConteo"
+                    value="Especifico"
+                    checked={modoConteo === 'Especifico'}
+                    onChange={() => setModoConteo('Especifico')}
+                  />
+                  <span>Número específico (piedras contadas)</span>
+                </label>
+                <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer text-sm ${modoConteo === 'Estimado' ? 'border-emerald-500 bg-emerald-900/30 text-white' : 'border-gray-700 bg-gray-900/40 text-gray-300'}`}>
+                  <input
+                    type="radio"
+                    name="modoConteo"
+                    value="Estimado"
+                    checked={modoConteo === 'Estimado'}
+                    onChange={() => setModoConteo('Estimado')}
+                  />
+                  <span>Número estimado (por piedra promedio)</span>
+                </label>
+              </div>
             </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
+            {esGranelEstimado ? (
+              <div>
+                <label className="text-sm font-semibold text-gray-300">Peso de 1 Piedra Muestra (ct)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="Ej: 4.7"
+                  value={pesoPiedraMuestra}
+                  onChange={(e) => setPesoPiedraMuestra(e.target.value)}
+                  className="w-full mt-1 p-2.5 bg-input border border-emerald-500/60 rounded-lg text-foreground outline-none focus:border-emerald-400"
+                />
+                {cantidadEstimada !== null && (
+                  <p className="text-xs text-emerald-400 mt-1 font-semibold">
+                    Estimación: ~{cantidadEstimada} piedras (no exige motivo de discrepancia al cerrar)
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div>
+                <label className="text-sm font-semibold text-gray-300">Cantidad de Piedras</label>
+                <input type="number" min="1" value={cantidadPiedras} onChange={(e) => setCantidadPiedras(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
+              </div>
+            )}
             <div>
               <label className="text-sm font-semibold text-gray-300">Peso Total Estimado (ct)</label>
               <input type="number" step="0.01" min="0" value={pesoTotal} onChange={(e) => setPesoTotal(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
@@ -406,7 +494,12 @@ export default function Recepcion() {
             <div className="bg-background border border-border rounded-xl p-4 mb-6 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-gray-400">Orden de Trabajo:</span><span className="font-bold text-emerald-400">{ordenActiva?.id}</span></div>
               <div className="flex justify-between"><span className="text-gray-400">Material / Calidad:</span><span className="font-bold text-white">{tipoPiedra} · {calidad.replace('_', ' ')}</span></div>
-              <div className="flex justify-between"><span className="text-gray-400">Cantidad Piedras:</span><span className="font-bold text-emerald-400">{cantidadPiedras}</span></div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Cantidad Piedras:</span>
+                <span className="font-bold text-emerald-400">
+                  {esGranelEstimado ? `~${cantidadEstimada} (Estimado · muestra ${pesoPiedraMuestra} ct)` : cantidadPiedras}
+                </span>
+              </div>
               <div className="flex justify-between"><span className="text-gray-400">Peso Total (ct):</span><span className="font-bold text-blue-400">{pesoTotal} ct</span></div>
             </div>
             <div className="flex gap-4">

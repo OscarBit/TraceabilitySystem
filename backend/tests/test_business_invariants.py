@@ -510,3 +510,154 @@ def test_rn10_security_2fa_and_qr_hmac(client, test_db, auth_headers_operador):
         headers=auth_headers_operador,
     )
     assert bad_qr.status_code == 403
+
+
+def test_rn13_ingreso_granel_conteo_estimado(client, test_db, auth_headers_operador, auth_headers_admin):
+    portador_id = _ensure_portador_bi(test_db)
+
+    # 1. Fina no puede usar modo_conteo Estimado (HTTP 422)
+    res_fina_est = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "peso_total_ct": 100.0,
+            "calidad": "Fina",
+            "modo_conteo": "Estimado",
+            "peso_piedra_muestra_ct": 2.5,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_fina_est.status_code == 422
+
+    # 2. Estimado con peso_piedra_muestra_ct > peso_total_ct debe fallar (HTTP 422)
+    res_bad_sample = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "peso_total_ct": 5.0,
+            "calidad": "Comercial_A",
+            "modo_conteo": "Estimado",
+            "peso_piedra_muestra_ct": 6.0,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_bad_sample.status_code == 422
+
+    # 3. Creación exitosa de lote Comercial_A Estimado: floor(1500 / 4.7) = 319
+    res_est = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "peso_total_ct": 1500.0,
+            "calidad": "Comercial_A",
+            "modo_conteo": "Estimado",
+            "peso_piedra_muestra_ct": 4.7,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_est.status_code == 200
+    body_est = res_est.json()
+    lote_id = body_est["id"]
+    ot_id = body_est["orden_trabajo_id"]
+    assert body_est["modo_conteo"] == "Estimado"
+    assert body_est["peso_piedra_muestra_ct"] == 4.7
+    assert body_est["cantidad_piedras"] == 319
+    assert body_est["piedras_generadas"] == []
+
+    # 4. Entrega que iguala la estimación (319) con cerrar_lote=False NO auto-cierra (queda EnProceso)
+    ent_1 = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={
+            "piedras_entregadas": 319,
+            "quilates_entregados": 1000.0,
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "cerrar_lote": False,
+        },
+        headers=auth_headers_operador,
+    )
+    assert ent_1.status_code == 200
+    lote_after_1 = client.get(f"/lotes/{lote_id}", headers=auth_headers_operador).json()
+    assert lote_after_1["estado_granel"] == "EnProceso"
+
+    # 5. Entrega adicional que supera la estimación (319 + 31 = 350 > 319) y excede peso (1000 + 600 > 1500) -> 400
+    ent_over_weight = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={
+            "piedras_entregadas": 31,
+            "quilates_entregados": 600.0,
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "cerrar_lote": True,
+        },
+        headers=auth_headers_operador,
+    )
+    assert ent_over_weight.status_code == 400
+
+    # 6. Cierre manual con más piedras que la estimación (350) y SIN motivo_discrepancia -> 200 y Entregado
+    ent_close = client.post(
+        f"/lotes/{lote_id}/entregas",
+        json={
+            "piedras_entregadas": 31,
+            "quilates_entregados": 400.0,
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "cerrar_lote": True,
+        },
+        headers=auth_headers_operador,
+    )
+    assert ent_close.status_code == 200
+    lote_closed = client.get(f"/lotes/{lote_id}", headers=auth_headers_operador).json()
+    assert lote_closed["estado_granel"] == "Entregado"
+    assert lote_closed["piedras_entregadas"] == 350
+    assert lote_closed["motivo_discrepancia"] is None
+
+    # 7. Cierre de OT con lote Estimado que entregó más piedras que piedras_recibidas -> 200
+    close_ot = client.put(
+        f"/ordenes/{ot_id}/cerrar",
+        json={"responsable_entrega_id": portador_id, "identidad_verificada": True},
+        headers=auth_headers_operador,
+    )
+    assert close_ot.status_code == 200
+    assert close_ot.json()["piedras_entregadas"] == 350
+
+    # 8. Lote Estimado también puede cerrar con MENOS piedras que la estimación sin motivo_discrepancia
+    res_est_2 = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "peso_total_ct": 500.0,
+            "calidad": "Comercial_B",
+            "modo_conteo": "Estimado",
+            "peso_piedra_muestra_ct": 5.0,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_est_2.status_code == 200
+    lote_id_2 = res_est_2.json()["id"]
+    assert res_est_2.json()["cantidad_piedras"] == 100
+    ent_less = client.post(
+        f"/lotes/{lote_id_2}/entregas",
+        json={
+            "piedras_entregadas": 80,
+            "quilates_entregados": 420.0,
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "cerrar_lote": True,
+        },
+        headers=auth_headers_operador,
+    )
+    assert ent_less.status_code == 200
+    lote_2_closed = client.get(f"/lotes/{lote_id_2}", headers=auth_headers_admin).json()
+    assert lote_2_closed["estado_granel"] == "Entregado"
+    assert lote_2_closed["piedras_entregadas"] == 80
+    assert lote_2_closed["motivo_discrepancia"] is None
+

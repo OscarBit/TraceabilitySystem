@@ -1,7 +1,8 @@
+import math
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Optional
 from datetime import datetime
-from app.models import RolPersona, EstadoPiedra, CalidadLote, EstadoOrdenTrabajo
+from app.models import RolPersona, EstadoPiedra, CalidadLote, EstadoOrdenTrabajo, ModoConteoLote
 
 # Persona
 class PersonaBase(BaseModel):
@@ -57,16 +58,34 @@ class UbicacionResponse(UbicacionBase):
 class LoteCreate(BaseModel):
     orden_trabajo_id: Optional[str] = None
     cliente_id: int
-    cantidad_piedras: int = Field(..., ge=1)
+    cantidad_piedras: Optional[int] = Field(default=None, ge=1)
     peso_total_ct: float = Field(..., gt=0)
     responsable_id: int
     portador_id: int
     tipo_piedra: str = "Esmeralda"
     calidad: CalidadLote = CalidadLote.Fina
+    modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
+    peso_piedra_muestra_ct: Optional[float] = Field(default=None, gt=0)
     rucom: Optional[str] = None
     valor_por_quilate: Optional[float] = Field(default=None, ge=0)
     foto_url: Optional[str] = None
     notas_recepcion: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_modo_conteo(self) -> "LoteCreate":
+        if self.modo_conteo == ModoConteoLote.Estimado:
+            if self.calidad == CalidadLote.Fina:
+                raise ValueError("El conteo estimado solo aplica para lotes a granel (Comercial_A/B/C), no para calidad Fina.")
+            if self.peso_piedra_muestra_ct is None:
+                raise ValueError("El peso de la piedra muestra (peso_piedra_muestra_ct) es obligatorio en modo Estimado.")
+            if self.peso_piedra_muestra_ct > self.peso_total_ct:
+                raise ValueError("El peso de la piedra muestra no puede superar el peso total del lote.")
+            self.cantidad_piedras = max(1, math.floor(self.peso_total_ct / self.peso_piedra_muestra_ct))
+        else:
+            if self.cantidad_piedras is None or self.cantidad_piedras < 1:
+                raise ValueError("La cantidad de piedras (>= 1) es obligatoria en modo Especifico.")
+            self.peso_piedra_muestra_ct = None
+        return self
 
 class LoteUpdate(BaseModel):
     tipo_piedra: Optional[str] = None
@@ -135,6 +154,9 @@ class LoteResponse(BaseModel):
     qr_token: Optional[str] = None
     tipo_piedra: str
     calidad: CalidadLote
+    modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
+    peso_piedra_muestra_ct: Optional[float] = None
+    cantidad_piedras: int
     orden_trabajo_id: str
     piedras_generadas: List[PiedraQRResponse]
 
@@ -155,6 +177,8 @@ class LoteDetailResponse(BaseModel):
     peso_total_ct: float
     tipo_piedra: str
     calidad: CalidadLote
+    modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
+    peso_piedra_muestra_ct: Optional[float] = None
     estado_granel: str
     responsable_id: Optional[int] = None
     portador_id: Optional[int] = None
@@ -300,6 +324,8 @@ class OrdenLoteSummary(BaseModel):
     id: str
     tipo_piedra: str
     calidad: CalidadLote
+    modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
+    peso_piedra_muestra_ct: Optional[float] = None
     cantidad_piedras: int
     peso_total_ct: float
     estado_granel: str

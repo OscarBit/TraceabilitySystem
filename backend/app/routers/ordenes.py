@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from typing import List, Optional
 from app.database import get_db
-from app.models import OrdenTrabajo, Lote, Persona, EstadoOrdenTrabajo, RolPersona, NotaLote
+from app.models import OrdenTrabajo, Lote, Persona, EstadoOrdenTrabajo, RolPersona, NotaLote, ModoConteoLote
 from app.schemas.base import (
     OrdenTrabajoCreate,
     OrdenTrabajoResponse,
@@ -72,6 +72,8 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
                 "id": l.id,
                 "tipo_piedra": l.tipo_piedra,
                 "calidad": l.calidad,
+                "modo_conteo": l.modo_conteo or ModoConteoLote.Especifico,
+                "peso_piedra_muestra_ct": l.peso_piedra_muestra_ct,
                 "cantidad_piedras": l.cantidad_piedras,
                 "peso_total_ct": l.peso_total_ct,
                 "estado_granel": l.estado_granel,
@@ -253,7 +255,8 @@ def cerrar_orden(
             status_code=400,
             detail=f"Los quilates entregados ({derived_quilates} ct) no pueden superar los recibidos ({ot.quilates_recibidos} ct)",
         )
-    if derived_piedras > ot.piedras_recibidas:
+    has_estimado = any((l.modo_conteo or ModoConteoLote.Especifico) == ModoConteoLote.Estimado for l in activos)
+    if not has_estimado and derived_piedras > ot.piedras_recibidas:
         raise HTTPException(
             status_code=400,
             detail=f"Las piedras entregadas ({derived_piedras}) no pueden superar las recibidas ({ot.piedras_recibidas})",

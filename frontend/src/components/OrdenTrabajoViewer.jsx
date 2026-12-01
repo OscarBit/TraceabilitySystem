@@ -328,7 +328,10 @@ export default function OrdenTrabajoViewer() {
                         {l.estado_granel || 'Recibido'}
                       </span>
                     </td>
-                    <td className="p-2.5 font-mono">{l.piedras_entregadas ?? 0} / {l.cantidad_piedras}</td>
+                    <td className="p-2.5 font-mono">
+                      {l.piedras_entregadas ?? 0} / {l.modo_conteo === 'Estimado' ? `~${l.cantidad_piedras}` : l.cantidad_piedras}
+                      {l.modo_conteo === 'Estimado' && <span className="ml-1 text-xs text-emerald-400">(Est.)</span>}
+                    </td>
                     <td className="p-2.5 font-mono">{l.quilates_entregados ?? 0} / {l.peso_total_ct} ct</td>
                     <td className="p-2.5">
                       {l.portador_nombre ? `${l.portador_nombre} (${l.portador_cedula || 'S/C'})` : '-'}

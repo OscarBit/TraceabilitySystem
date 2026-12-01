@@ -183,6 +183,18 @@ entities:
         Tallador: r
         Cliente: r
         Portador: r
+      modo_conteo:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      peso_piedra_muestra_ct:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
       estado_granel:
         Administrador: rw
         Operador: r
