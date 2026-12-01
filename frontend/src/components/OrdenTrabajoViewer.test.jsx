@@ -100,6 +100,7 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
       expect(screen.getByTestId('qr-lotes-section')).toHaveClass('print:hidden');
       expect(screen.queryByText('Valor por quilate')).not.toBeInTheDocument();
       expect(screen.getByText(/Orden multilote/i)).toBeInTheDocument();
+      expect(screen.getAllByText('$60,000.00 COP').length).toBeGreaterThan(0);
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Reimprimir QRs/i }));
@@ -250,7 +251,7 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Valor por quilate')).toBeInTheDocument();
-      expect(screen.getByTestId('documento-contable')).toHaveTextContent('75.000,00');
+      expect(screen.getByTestId('documento-contable')).toHaveTextContent('$75,000.00 COP');
       expect(screen.queryByText(/Orden multilote/i)).not.toBeInTheDocument();
     });
   });

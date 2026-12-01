@@ -55,4 +55,40 @@ describe('App', () => {
 
     expect(screen.getByText(/Las contraseñas nuevas no coinciden/i)).toBeDefined();
   });
+
+  it('does not render duplicate top banner on /login or /register', () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/Sistema Premium de Trazabilidad de Inventario/i)).toBeNull();
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/Sistema Premium de Trazabilidad de Inventario/i)).toBeNull();
+  });
+
+  it('renders top banner on authenticated routes like /', () => {
+    useAuthStore.getState().setAuth('fake-jwt-token', {
+      id: 1,
+      username: 'admin',
+      nombre: 'Admin Principal',
+      rol: 'Administrador',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Sistema Premium de Trazabilidad de Inventario/i)).toBeDefined();
+  });
 });

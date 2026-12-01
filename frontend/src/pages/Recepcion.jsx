@@ -2,8 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import DynamicActorSelect from '../components/DynamicActorSelect';
+import CurrencyInput from '../components/CurrencyInput';
+import { formatCOP } from '../utils/currency';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
+import { useToastStore } from '../store/useToastStore';
 
 export default function Recepcion() {
   const navigate = useNavigate();
@@ -38,6 +41,15 @@ export default function Recepcion() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
+  useEffect(() => {
+    if (!showConfirmModal) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowConfirmModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showConfirmModal]);
+
   const isCreatingActors = isCreatingCliente || isCreatingOperador || isCreatingPortador;
 
   useEffect(() => {
@@ -65,8 +77,13 @@ export default function Recepcion() {
   }, [ordenIdParam]);
 
   const handleCrearOrden = async () => {
+    const addToast = useToastStore.getState().addToast;
     if (!clienteId) {
-      alert('Error al abrir OT: Faltan los siguientes datos obligatorios:\n\n- Cliente (Dueño)');
+      addToast({
+        type: 'warning',
+        title: 'Datos obligatorios',
+        message: 'Error al abrir OT: Falta seleccionar el Cliente (Dueño)',
+      });
       return;
     }
 
@@ -85,11 +102,19 @@ export default function Recepcion() {
         setOrdenActiva(ot);
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Error al abrir la Orden de Trabajo');
+        addToast({
+          type: 'error',
+          title: 'Error al abrir OT',
+          message: err.detail || 'Error al abrir la Orden de Trabajo',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert('Error de conexión con el backend');
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión con el backend',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -98,6 +123,7 @@ export default function Recepcion() {
   const handleFotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const addToast = useToastStore.getState().addToast;
     setIsUploadingFoto(true);
     const formPayload = new FormData();
     formPayload.append('file', file);
@@ -110,11 +136,19 @@ export default function Recepcion() {
         const data = await res.json();
         setFotoUrl(data.url);
       } else {
-        alert('Error al subir la fotografía del lote');
+        addToast({
+          type: 'error',
+          title: 'Error de carga',
+          message: 'Error al subir la fotografía del lote',
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión al subir la imagen');
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al subir la imagen',
+      });
     } finally {
       setIsUploadingFoto(false);
     }
@@ -143,7 +177,11 @@ export default function Recepcion() {
       missingFields.push('Cantidad de Piedras válida');
     }
     if (missingFields.length > 0) {
-      alert(`Error al generar lote:\n\n- ${missingFields.join('\n- ')}`);
+      useToastStore.getState().addToast({
+        type: 'warning',
+        title: 'Campos requeridos',
+        message: `Error al generar lote: ${missingFields.join(', ')}`,
+      });
       return;
     }
     setShowConfirmModal(true);
@@ -185,11 +223,19 @@ export default function Recepcion() {
         setLoteGenerado(data);
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al crear el lote');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error al crear lote',
+          message: err.detail || 'Error al crear el lote',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert('Error de conexión con el backend');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión con el backend',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -439,16 +485,18 @@ export default function Recepcion() {
 
           {isAdmin && (
             <div>
-              <label className="text-sm font-semibold text-gray-300">Valor por Quilate COP (Opcional · Solo Admin)</label>
-              <input
-                type="number"
-                step="100"
-                min="0"
-                placeholder="Ej: 60000"
+              <label htmlFor="valor-por-quilate" className="text-sm font-semibold text-gray-300">Valor por Quilate COP (Opcional · Solo Admin)</label>
+              <CurrencyInput
+                id="valor-por-quilate"
                 value={valorPorQuilate}
-                onChange={(e) => setValorPorQuilate(e.target.value)}
+                onChange={setValorPorQuilate}
                 className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500"
               />
+              {pesoTotalNum > 0 && valorPorQuilate !== '' && !Number.isNaN(Number(valorPorQuilate)) && (
+                <p className="text-xs text-emerald-400 mt-1 font-semibold">
+                  {`Estimado lote: ${formatCOP(pesoTotalNum * Number(valorPorQuilate))}`}
+                </p>
+              )}
             </div>
           )}
 
@@ -488,7 +536,11 @@ export default function Recepcion() {
       )}
 
       {showConfirmModal && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 print:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 print:hidden"
+        >
           <div className="bg-card border border-border p-8 rounded-2xl shadow-2xl max-w-md w-full relative">
             <h3 className="text-2xl font-bold text-white mb-4">Confirmar Lote en {ordenActiva?.id}</h3>
             <div className="bg-background border border-border rounded-xl p-4 mb-6 space-y-2 text-sm">

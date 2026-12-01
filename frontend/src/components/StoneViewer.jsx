@@ -5,6 +5,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import { Camera } from 'lucide-react';
 import { fetchAuth } from '../utils/api';
+import { useToastStore } from '../store/useToastStore';
 
 const ESTADOS = ['Ingreso', 'Desbaste', 'Tallado', 'Entregado'];
 
@@ -20,10 +21,20 @@ export default function StoneViewer() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [procesos, setProcesos] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
   const [showNewProcesoModal, setShowNewProcesoModal] = useState(false);
   const [newProceso, setNewProceso] = useState({ nombre: '', descripcion: '' });
+
+  useEffect(() => {
+    if (!showNewProcesoModal) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowNewProcesoModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showNewProcesoModal]);
   const { estadosHistorial, setEstadosHistorial, updatePiedraState } = useStoneStore();
   const isAdmin = useAuthStore((state) => state.isAdmin);
 
@@ -68,11 +79,19 @@ export default function StoneViewer() {
         fetchProcesos(); // Refresh list
       } else {
         const err = await res.json();
-        alert(err.detail || "Error al crear proceso");
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error al crear proceso',
+          message: err.detail || 'Error al crear proceso',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert("Error de conexión");
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión',
+      });
     }
   };
 
@@ -152,11 +171,19 @@ export default function StoneViewer() {
         const data = await res.json();
         setFormData(prev => ({ ...prev, foto_url: data.url }));
       } else {
-        alert("Error al subir la imagen");
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error de carga',
+          message: 'Error al subir la imagen',
+        });
       }
     } catch (error) {
       console.error(error);
-      alert("Error de conexión al subir la imagen");
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al subir la imagen',
+      });
     } finally {
       setIsUploading(false);
     }
@@ -182,6 +209,9 @@ export default function StoneViewer() {
   };
 
   const handleSave = async () => {
+    if (isSaving) return;
+    const addToast = useToastStore.getState().addToast;
+    setIsSaving(true);
     try {
       const payload = {
         estado: activeTab,
@@ -198,12 +228,28 @@ export default function StoneViewer() {
         setEstadosHistorial([...estadosHistorial, updatedRecord]);
         updatePiedraState(piedraId, activeTab);
         setIsReadOnly(true);
+        addToast({
+          type: 'success',
+          title: 'Estado guardado',
+          message: `Estado ${activeTab} registrado correctamente.`,
+        });
       } else {
         const error = await res.json();
-        alert(`Error: ${error.detail}`);
+        addToast({
+          type: 'error',
+          title: 'Error al guardar estado',
+          message: error.detail || 'Error al guardar el estado',
+        });
       }
     } catch (e) {
       console.error(e);
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al guardar el estado',
+      });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -261,20 +307,20 @@ export default function StoneViewer() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
         {/* Dimensions Group */}
-        <div className="col-span-1 md:col-span-2 flex gap-4">
-            <div className="flex-1">
+        <div className="col-span-1 md:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div>
               <label className="text-sm font-semibold text-gray-300">Peso (ct)</label>
               <input type="number" name="peso_ct" value={formData.peso_ct || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
-            <div className="flex-1">
+            <div>
               <label className="text-sm font-semibold text-gray-300">Largo (mm)</label>
               <input type="number" name="longitud_mm" value={formData.longitud_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
-            <div className="flex-1">
+            <div>
               <label className="text-sm font-semibold text-gray-300">Ancho (mm)</label>
               <input type="number" name="ancho_mm" value={formData.ancho_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
-            <div className="flex-1">
+            <div>
               <label className="text-sm font-semibold text-gray-300">Alto (mm)</label>
               <input type="number" name="profundo_mm" value={formData.profundo_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
@@ -390,9 +436,10 @@ export default function StoneViewer() {
         <div className="flex justify-end mt-4">
           <button 
             onClick={handleSave}
-            className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors shadow-lg shadow-blue-500/20"
+            disabled={isSaving}
+            className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors shadow-lg shadow-blue-500/20 cursor-pointer"
           >
-            Guardar Estado: {activeTab}
+            {isSaving ? 'Guardando...' : `Guardar Estado: ${activeTab}`}
           </button>
         </div>
       )}
@@ -401,7 +448,11 @@ export default function StoneViewer() {
 
       {/* Modal Nuevo Proceso */}
       {showNewProcesoModal && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
+        >
           <div className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-sm w-full">
             <h3 className="text-xl font-bold text-white mb-4">Crear Nuevo Proceso</h3>
             

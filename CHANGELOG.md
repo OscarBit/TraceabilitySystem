@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-010 — Estandarización Monetaria, Sistema Toast, Navegación Responsive y Accesibilidad UI)
+- **Estandarización Monetaria COP (`currency.js`, `CurrencyInput.jsx`)**:
+  - Formato unificado `$60,000.00 COP` mediante `formatCOP` y limpieza de entrada con `parseCOPInput`.
+  - Nuevo componente controlado `CurrencyInput` (edición numérica cruda en foco y formato COP al perder foco) integrado en `Recepcion.jsx` (con vista previa de estimado), `AdminPanel.jsx` y `OrdenTrabajoViewer.jsx` (manteniendo valores numéricos crudos en exportación CSV).
+- **Sistema Global de Notificaciones Toast (`useToastStore.js`, `ToastContainer.jsx`)**:
+  - Reemplazo de `alert()` nativos por notificaciones toast accesibles (`role="status"`, `aria-live="polite"`) con variantes `error`, `warning`, `success` e `info` en `Recepcion.jsx`, `AdminPanel.jsx`, `OrdenTrabajoViewer.jsx`, `LoteViewer.jsx`, `StoneViewer.jsx` y `DynamicActorSelect.jsx`.
+- **Correcciones Funcionales UI**:
+  - Soporte 1:N de `ot.lotes` con badges clicables hacia `/lotes/:id` y buscador en `OrdenTrabajoList.jsx`.
+  - Envío con `Enter` en buscadores de `Home.jsx`, flujo post-registro para `Administrador` en `Register.jsx`, estados vacíos en `AdminPanel.jsx`, formato de fecha `es-CO` en `LoteViewer.jsx` y estado `isSaving` + grid responsive en `StoneViewer.jsx`.
+- **Navegación Responsive, Layout y Accesibilidad (a11y)**:
+  - `Navbar.jsx`: menú hamburguesa móvil (`md:hidden`, `aria-label="Abrir menú"`, `aria-expanded`) con cierre automático al navegar, enlaces rápidos (`Inicio`, `Órdenes`, `Nueva OT`, y para `Administrador` `Panel Admin` / `+ Crear Usuario`), y eliminación del botón redundante `Cambiar Usuario`.
+  - `App.jsx`: ocultamiento del banner superior duplicado en `/login` y `/register` mediante `useLocation()`.
+  - Modales accesibles (`role="dialog"`, `aria-modal="true"` y cierre con tecla `Escape`) en `Recepcion.jsx`, `LoteViewer.jsx`, `AdminPanel.jsx`, `StoneViewer.jsx` y `DynamicActorSelect.jsx`.
+- **Pruebas**: 47/47 tests pasando en `vitest` (15 suites) y 37/37 tests pasando en `pytest` (incluidos `test_business_invariants.py`).
+
 ### Added (CR-2026-009 — Rediseño del Documento Contable de OT)
 - **Documento Contable (`OrdenTrabajoViewer.jsx`)**:
   - Rediseño en bloques estructurados para facturación (Encabezado, Identificación Fiscal/Cumplimiento, Balance de Material y Liquidación, Desglose por Tratamiento Gemológico en tabla compacta 4×3, Observaciones y Detalle de Lotes al final).

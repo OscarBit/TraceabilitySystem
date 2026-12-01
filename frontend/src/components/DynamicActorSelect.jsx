@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { fetchAuth } from '../utils/api';
 import { PlusCircle, CheckCircle2, XCircle, X } from 'lucide-react';
+import { useToastStore } from '../store/useToastStore';
 
 export default function DynamicActorSelect({ label, role, onSelect, value, onIsCreatingChange }) {
   const [actors, setActors] = useState([]);
@@ -18,6 +19,18 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
       onIsCreatingChange(isCreating);
     }
   }, [isCreating, onIsCreatingChange]);
+
+  useEffect(() => {
+    if (!isCreating) return;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setIsCreating(false);
+        onSelect('');
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isCreating, onSelect]);
 
   useEffect(() => {
     const fetchActors = async () => {
@@ -46,7 +59,11 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
   const handleCreate = async () => {
     if (!newActorName.trim()) return;
     if (role === 'Portador' && !newCedula.trim()) {
-      alert('La Cédula (CC) es obligatoria para el Responsable de Entrega / Retiro');
+      useToastStore.getState().addToast({
+        type: 'warning',
+        title: 'Cédula requerida',
+        message: 'La Cédula (CC) es obligatoria para el Responsable de Entrega / Retiro',
+      });
       return;
     }
     setLoading(true);
@@ -77,7 +94,11 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
         setTimeout(() => setSuccessMsg(false), 2000);
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || "Error al crear " + label);
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error',
+          message: err.detail || 'Error al crear ' + label,
+        });
       }
     } catch (error) {
       console.error("Error creating actor", error);
@@ -116,7 +137,11 @@ export default function DynamicActorSelect({ label, role, onSelect, value, onIsC
 
       {/* MODAL OVERLAY FOR CREATION */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        >
           <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-md shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
             <button 
               onClick={() => { setIsCreating(false); onSelect(''); }}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, useNavigate, Navigate } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import StoneViewer from './components/StoneViewer';
 import LoteViewer from './components/LoteViewer';
 import DashboardViewer from './components/DashboardViewer';
@@ -11,6 +11,7 @@ import Register from './components/Register';
 import ChangePassword from './components/ChangePassword';
 import Navbar from './components/Navbar';
 import ErrorBoundary from './components/ErrorBoundary';
+import ToastContainer from './components/ToastContainer';
 
 // Pages
 import Home from './pages/Home';
@@ -29,23 +30,28 @@ function ProtectedRoute({ children }) {
 
 function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const hideBanner = location.pathname === '/login' || location.pathname === '/register';
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-start pt-24 p-4">
       <Navbar />
+      <ToastContainer />
       {/* Header */}
-      <div className="text-center mb-12 print:hidden flex flex-col items-center">
-        <img 
-          src="/main-logo.svg" 
-          alt="Sistema de Trazabilidad" 
-          onClick={() => navigate('/')}
-          className="h-20 mb-4 cursor-pointer hover:opacity-80 transition object-contain"
-        />
-        <p className="text-xl text-gray-400 font-medium flex items-center justify-center gap-3">
-          <img src="/logo.svg" alt="Icon" className="h-6 w-6 object-contain" />
-          Sistema Premium de Trazabilidad de Inventario
-        </p>
-      </div>
+      {!hideBanner && (
+        <div className="text-center mb-12 print:hidden flex flex-col items-center">
+          <img 
+            src="/main-logo.svg" 
+            alt="Sistema de Trazabilidad" 
+            onClick={() => navigate('/')}
+            className="h-20 mb-4 cursor-pointer hover:opacity-80 transition object-contain"
+          />
+          <p className="text-xl text-gray-400 font-medium flex items-center justify-center gap-3">
+            <img src="/logo.svg" alt="Icon" className="h-6 w-6 object-contain" />
+            Sistema Premium de Trazabilidad de Inventario
+          </p>
+        </div>
+      )}
       
       <ErrorBoundary>
         <Routes>

@@ -5,11 +5,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
-
-const formatCOP = (val) => {
-  if (val == null || Number.isNaN(Number(val))) return '-';
-  return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2 }).format(Number(val));
-};
+import CurrencyInput from './CurrencyInput';
+import { formatCOP } from '../utils/currency';
+import { useToastStore } from '../store/useToastStore';
 
 const toIntOrNull = (v) => (v === '' || v == null ? null : parseInt(v, 10));
 const toFloatOrNull = (v) => (v === '' || v == null ? null : parseFloat(v));
@@ -120,10 +118,15 @@ export default function OrdenTrabajoViewer() {
 
   const handleCerrarOrden = async (e) => {
     e.preventDefault();
+    const addToast = useToastStore.getState().addToast;
     const activeLotes = (ot?.lotes || []).filter((l) => l.is_active !== 0);
     const pendingLotes = activeLotes.filter((l) => l.estado_granel !== 'Entregado');
     if (activeLotes.length === 0 || pendingLotes.length > 0) {
-      alert('No se puede cerrar la Orden de Trabajo: todos los lotes activos deben estar en estado Entregado.');
+      addToast({
+        type: 'warning',
+        title: 'Lotes pendientes',
+        message: 'No se puede cerrar la Orden de Trabajo: todos los lotes activos deben estar en estado Entregado.',
+      });
       return;
     }
 
@@ -157,11 +160,19 @@ export default function OrdenTrabajoViewer() {
         await loadOrden();
       } else {
         const err = await res.json();
-        alert(typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail));
+        addToast({
+          type: 'error',
+          title: 'Error al cerrar orden',
+          message: typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail),
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión al cerrar la orden');
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al cerrar la orden',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -184,7 +195,11 @@ export default function OrdenTrabajoViewer() {
         await loadOrden();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al actualizar datos de facturación');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error de facturación',
+          message: err.detail || 'Error al actualizar datos de facturación',
+        });
       }
     } catch (err) {
       console.error(err);
@@ -721,8 +736,13 @@ export default function OrdenTrabajoViewer() {
             {isAdmin && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-800 pt-4">
                 <div>
-                  <label className="text-xs font-semibold text-gray-300">Valor por Quilate (COP)</label>
-                  <input type="number" step="100" min="0" value={form.valor_por_quilate} onChange={(e) => handleField('valor_por_quilate', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" />
+                  <label htmlFor="ot-cierre-valor-ct" className="text-xs font-semibold text-gray-300">Valor por Quilate (COP)</label>
+                  <CurrencyInput
+                    id="ot-cierre-valor-ct"
+                    value={form.valor_por_quilate}
+                    onChange={(val) => handleField('valor_por_quilate', val)}
+                    className="w-full mt-1 p-2 bg-input border border-border rounded"
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-gray-300">Fecha Facturación (Opcional)</label>
@@ -769,7 +789,15 @@ export default function OrdenTrabajoViewer() {
           <h4 className="text-sm font-bold text-gray-200">Actualizar Datos Contables / Facturación (Administrador)</h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div><label>RUCOM</label><input type="text" value={form.rucom} onChange={(e) => handleField('rucom', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-            <div><label>Valor por Quilate (COP)</label><input type="number" step="100" min="0" value={form.valor_por_quilate} onChange={(e) => handleField('valor_por_quilate', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+            <div>
+              <label htmlFor="ot-contable-valor-ct">Valor por Quilate (COP)</label>
+              <CurrencyInput
+                id="ot-contable-valor-ct"
+                value={form.valor_por_quilate}
+                onChange={(val) => handleField('valor_por_quilate', val)}
+                className="w-full mt-1 p-2 bg-input border border-border rounded"
+              />
+            </div>
             <div><label>Fecha Facturación</label><input type="date" value={form.fecha_facturacion} onChange={(e) => handleField('fecha_facturacion', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
           </div>
           <button type="button" onClick={handleUpdateFacturacion} disabled={isSaving} className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded text-sm cursor-pointer">

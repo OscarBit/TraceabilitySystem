@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
+import CurrencyInput from './CurrencyInput';
+import { formatCOP } from '../utils/currency';
+import { useToastStore } from '../store/useToastStore';
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -14,6 +17,15 @@ export default function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [editingItem, setEditingItem] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!editingItem) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setEditingItem(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [editingItem]);
 
   const loadAll = async () => {
     setLoading(true);
@@ -91,11 +103,19 @@ export default function AdminPanel() {
         await loadAll();
       } else if (res) {
         const err = await res.json();
-        alert(err.detail || 'Error al guardar cambios');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error al guardar',
+          message: err.detail || 'Error al guardar cambios',
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -164,7 +184,13 @@ export default function AdminPanel() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
-              {filteredPersonas.map((p) => (
+              {filteredPersonas.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-gray-400">
+                    No se encontraron resultados...
+                  </td>
+                </tr>
+              ) : filteredPersonas.map((p) => (
                 <tr key={p.id} className="hover:bg-gray-800/30">
                   <td className="p-3 font-semibold text-white">{p.nombre}</td>
                   <td className="p-3 text-gray-300">{p.rol}</td>
@@ -193,19 +219,25 @@ export default function AdminPanel() {
                 <th className="p-3">Cliente</th>
                 <th className="p-3">RUCOM</th>
                 <th className="p-3">Lotes</th>
-                <th className="p-3">Valor / ct</th>
+                <th className="p-3 text-right">Valor / ct</th>
                 <th className="p-3">Estado</th>
                 <th className="p-3 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
-              {filteredOrdenes.map((o) => (
+              {filteredOrdenes.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-gray-400">
+                    No se encontraron resultados...
+                  </td>
+                </tr>
+              ) : filteredOrdenes.map((o) => (
                 <tr key={o.id} className="hover:bg-gray-800/30">
                   <td className="p-3 font-mono font-bold text-emerald-400 cursor-pointer hover:underline" onClick={() => navigate(`/ordenes/${o.id}`)}>{o.id}</td>
                   <td className="p-3 text-white">{o.cliente_nombre || '-'}</td>
                   <td className="p-3 font-mono text-gray-300">{o.rucom || '-'}</td>
                   <td className="p-3 text-gray-300">{o.lotes?.length || 0}</td>
-                  <td className="p-3 font-mono text-gray-300">{o.valor_por_quilate ?? '-'}</td>
+                  <td className="p-3 font-mono text-gray-300 text-right">{formatCOP(o.valor_por_quilate)}</td>
                   <td className="p-3 text-gray-300">{o.estado}</td>
                   <td className="p-3 text-right space-x-2">
                     <button
@@ -236,7 +268,13 @@ export default function AdminPanel() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
-              {filteredLotes.map((l) => (
+              {filteredLotes.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-gray-400">
+                    No se encontraron resultados...
+                  </td>
+                </tr>
+              ) : filteredLotes.map((l) => (
                 <tr key={l.id} className="hover:bg-gray-800/30">
                   <td className="p-3 font-mono font-bold text-blue-400 cursor-pointer hover:underline" onClick={() => navigate(`/lotes/${l.id}`)}>{l.id}</td>
                   <td className="p-3 font-mono text-emerald-400">{l.orden_trabajo_id || '-'}</td>
@@ -261,7 +299,11 @@ export default function AdminPanel() {
       )}
 
       {editingItem && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+        >
           <form onSubmit={handleSaveEdit} className="bg-card border border-border rounded-2xl p-6 max-w-lg w-full space-y-4">
             <h3 className="text-xl font-bold text-white">
               Editar {editingItem.type === 'persona' ? 'Actor' : editingItem.type === 'orden' ? editingItem.data.id : editingItem.data.id}
@@ -283,7 +325,15 @@ export default function AdminPanel() {
               <>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className="text-xs text-gray-400">RUCOM</label><input type="text" value={editingItem.data.rucom || ''} onChange={(e) => setEditingItem({ ...editingItem, data: { ...editingItem.data, rucom: e.target.value } })} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
-                  <div><label className="text-xs text-gray-400">Valor por Quilate (COP)</label><input type="number" step="100" value={editingItem.data.valor_por_quilate ?? ''} onChange={(e) => setEditingItem({ ...editingItem, data: { ...editingItem.data, valor_por_quilate: e.target.value } })} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                  <div>
+                    <label htmlFor="admin-orden-valor-ct" className="text-xs text-gray-400">Valor por Quilate (COP)</label>
+                    <CurrencyInput
+                      id="admin-orden-valor-ct"
+                      value={editingItem.data.valor_por_quilate ?? ''}
+                      onChange={(val) => setEditingItem({ ...editingItem, data: { ...editingItem.data, valor_por_quilate: val } })}
+                      className="w-full mt-1 p-2 bg-input border border-border rounded"
+                    />
+                  </div>
                 </div>
                 <div><label className="text-xs text-gray-400">Notas Recepción</label><textarea rows="2" value={editingItem.data.notas_recepcion || ''} onChange={(e) => setEditingItem({ ...editingItem, data: { ...editingItem.data, notas_recepcion: e.target.value } })} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
                 <div><label className="text-xs text-gray-400">Nota 1 (Proceso)</label><textarea rows="2" value={editingItem.data.nota_proceso || ''} onChange={(e) => setEditingItem({ ...editingItem, data: { ...editingItem.data, nota_proceso: e.target.value } })} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>

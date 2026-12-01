@@ -6,6 +6,7 @@ export default function OrdenTrabajoList() {
   const navigate = useNavigate();
   const [ordenes, setOrdenes] = useState([]);
   const [filtroEstado, setFiltroEstado] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -26,6 +27,12 @@ export default function OrdenTrabajoList() {
     load();
   }, [filtroEstado]);
 
+  const query = searchText.trim().toLowerCase();
+  const filteredOrdenes = ordenes.filter((ot) => {
+    if (!query) return true;
+    return `${ot.id || ''} ${ot.cliente_nombre || ''} ${ot.rucom || ''}`.toLowerCase().includes(query);
+  });
+
   return (
     <div className="w-full max-w-6xl mx-auto bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -35,7 +42,15 @@ export default function OrdenTrabajoList() {
           </button>
           Órdenes de Trabajo
         </h2>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Buscar por OT, cliente o RUCOM..."
+            aria-label="Buscar órdenes"
+            className="bg-input border border-border text-foreground text-sm rounded-lg p-2 outline-none focus:border-blue-500 min-w-[220px]"
+          />
           <select
             value={filtroEstado}
             onChange={(e) => setFiltroEstado(e.target.value)}
@@ -57,9 +72,9 @@ export default function OrdenTrabajoList() {
 
       {loading ? (
         <div className="text-center text-gray-400 p-8">Cargando órdenes de trabajo...</div>
-      ) : ordenes.length === 0 ? (
+      ) : filteredOrdenes.length === 0 ? (
         <div className="text-center text-gray-400 p-8 border border-dashed border-gray-700 rounded-xl">
-          No hay órdenes de trabajo registradas.
+          {ordenes.length === 0 ? 'No hay órdenes de trabajo registradas.' : 'No se encontraron órdenes con ese criterio de búsqueda.'}
         </div>
       ) : (
         <div className="overflow-x-auto border border-gray-700 rounded-xl">
@@ -76,7 +91,7 @@ export default function OrdenTrabajoList() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
-              {ordenes.map((ot) => (
+              {filteredOrdenes.map((ot) => (
                 <tr key={ot.id} className="hover:bg-gray-800/30 transition-colors">
                   <td className="p-3">
                     <button
@@ -87,14 +102,30 @@ export default function OrdenTrabajoList() {
                     </button>
                   </td>
                   <td className="p-3">
-                    <button
-                      onClick={() => navigate(`/lotes/${ot.lote_id}`)}
-                      className="text-blue-400 hover:underline font-mono cursor-pointer"
-                    >
-                      {ot.lote_id}
-                    </button>
+                    {ot.lotes?.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {ot.lotes.map((l) => (
+                          <button
+                            key={l.id}
+                            onClick={() => navigate(`/lotes/${l.id}`)}
+                            className="px-2 py-0.5 rounded bg-blue-900/40 border border-blue-500/40 text-blue-300 hover:bg-blue-800/60 hover:text-white font-mono text-xs cursor-pointer transition"
+                          >
+                            {l.id}
+                          </button>
+                        ))}
+                      </div>
+                    ) : ot.lote_id ? (
+                      <button
+                        onClick={() => navigate(`/lotes/${ot.lote_id}`)}
+                        className="text-blue-400 hover:underline font-mono cursor-pointer"
+                      >
+                        {ot.lote_id}
+                      </button>
+                    ) : (
+                      <span className="text-gray-500">-</span>
+                    )}
                   </td>
-                  <td className="p-3 text-gray-200">{ot.cliente_nombre || `Cliente #${ot.lote_id}`}</td>
+                  <td className="p-3 text-gray-200">{ot.cliente_nombre || (ot.lote_id ? `Cliente #${ot.lote_id}` : '-')}</td>
                   <td className="p-3 text-gray-300">
                     {ot.tipo_piedra || 'Esmeralda'} · {(ot.calidad || 'Fina').replace('_', ' ')}
                   </td>

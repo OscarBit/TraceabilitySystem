@@ -44,7 +44,13 @@ export default function Home() {
           Consulta directamente por código de Orden de Trabajo, Lote o Piedra individual.
         </p>
         <div className="flex flex-col gap-3">
-          <div className="flex gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ordenIdInput.trim()) navigate(`/ordenes/${ordenIdInput.trim()}`);
+            }}
+            className="flex gap-2"
+          >
             <input
               type="text"
               value={ordenIdInput}
@@ -53,14 +59,20 @@ export default function Home() {
               className="flex-1 bg-input border border-border rounded-lg p-2 outline-none focus:border-emerald-500 transition text-foreground"
             />
             <button
-              onClick={() => navigate(`/ordenes/${ordenIdInput.trim()}`)}
+              type="submit"
               disabled={!ordenIdInput.trim()}
               className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold px-4 rounded-lg transition cursor-pointer"
             >
               Buscar OT
             </button>
-          </div>
-          <div className="flex gap-2 border-t border-gray-700 pt-3">
+          </form>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (loteIdInput.trim()) navigate(`/lotes/${loteIdInput.trim()}`);
+            }}
+            className="flex gap-2 border-t border-gray-700 pt-3"
+          >
             <input
               type="text"
               value={loteIdInput}
@@ -69,14 +81,20 @@ export default function Home() {
               className="flex-1 bg-input border border-border rounded-lg p-2 outline-none focus:border-emerald-500 transition text-foreground"
             />
             <button
-              onClick={() => navigate(`/lotes/${loteIdInput.trim()}`)}
+              type="submit"
               disabled={!loteIdInput.trim()}
               className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold px-4 rounded-lg transition cursor-pointer"
             >
               Buscar Lote
             </button>
-          </div>
-          <div className="flex gap-2 border-t border-gray-700 pt-3">
+          </form>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (piedraIdInput.trim()) navigate(`/trazabilidad/${piedraIdInput.trim()}`);
+            }}
+            className="flex gap-2 border-t border-gray-700 pt-3"
+          >
             <input
               type="text"
               value={piedraIdInput}
@@ -85,13 +103,13 @@ export default function Home() {
               className="flex-1 bg-input border border-border rounded-lg p-2 outline-none focus:border-emerald-500 transition text-foreground"
             />
             <button
-              onClick={() => navigate(`/trazabilidad/${piedraIdInput.trim()}`)}
+              type="submit"
               disabled={!piedraIdInput.trim()}
               className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-4 rounded-lg transition cursor-pointer"
             >
               Buscar Piedra
             </button>
-          </div>
+          </form>
         </div>
       </div>
 

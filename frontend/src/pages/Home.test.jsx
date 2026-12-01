@@ -39,4 +39,27 @@ describe('Home page', () => {
 
     expect(screen.getByText(/Panel de Administración/i)).toBeInTheDocument();
   });
+
+  it('navigates when submitting OT, Lote, or Piedra search forms with Enter', () => {
+    render(
+      <MemoryRouter>
+        <Home />
+      </MemoryRouter>
+    );
+
+    const otInput = screen.getByPlaceholderText(/ID Orden de Trabajo/i);
+    fireEvent.change(otInput, { target: { value: 'OT-2026-010' } });
+    fireEvent.submit(otInput.closest('form'));
+    expect(mockNavigate).toHaveBeenCalledWith('/ordenes/OT-2026-010');
+
+    const loteInput = screen.getByPlaceholderText(/ID del Lote/i);
+    fireEvent.change(loteInput, { target: { value: 'TRZ-2026-010' } });
+    fireEvent.submit(loteInput.closest('form'));
+    expect(mockNavigate).toHaveBeenCalledWith('/lotes/TRZ-2026-010');
+
+    const piedraInput = screen.getByPlaceholderText(/ID de la Piedra/i);
+    fireEvent.change(piedraInput, { target: { value: 'TRZ-2026-010-001' } });
+    fireEvent.submit(piedraInput.closest('form'));
+    expect(mockNavigate).toHaveBeenCalledWith('/trazabilidad/TRZ-2026-010-001');
+  });
 });

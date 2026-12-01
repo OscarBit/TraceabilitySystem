@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import Recepcion from './Recepcion';
 import * as api from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
+import { useToastStore } from '../store/useToastStore';
 
 vi.mock('../components/DynamicActorSelect', () => ({
   default: ({ label, onSelect }) => (
@@ -19,7 +20,7 @@ vi.mock('../components/DynamicActorSelect', () => ({
 describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    globalThis.alert = vi.fn();
+    useToastStore.getState().clearToasts();
     useAuthStore.setState({
       token: 'tok',
       user: { username: 'admin', rol: 'Administrador' },
@@ -27,7 +28,7 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
     });
   });
 
-  it('shows validation alert when opening OT without cliente_id', async () => {
+  it('shows validation toast when opening OT without cliente_id', async () => {
     vi.spyOn(api, 'fetchAuth').mockResolvedValue({ ok: true, json: async () => [] });
 
     render(
@@ -39,9 +40,10 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
     const openOtBtn = await screen.findByRole('button', { name: /abrir orden de trabajo/i });
     fireEvent.click(openOtBtn);
 
-    expect(globalThis.alert).toHaveBeenCalledWith(
-      expect.stringContaining('Cliente (Dueño)')
-    );
+    const toasts = useToastStore.getState().toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].type).toBe('warning');
+    expect(toasts[0].message).toContain('Cliente (Dueño)');
   });
 
   it('opens OT with only cliente_id and registers a lote with responsable_id, portador_id, valor_por_quilate (Admin) and optional foto', async () => {
@@ -99,7 +101,8 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
     });
 
     // Admin sees valor_por_quilate
-    expect(screen.getByPlaceholderText('Ej: 60000')).toBeInTheDocument();
+    const valorInput = screen.getByLabelText(/Valor por Quilate COP/i);
+    expect(valorInput).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /select operador que recibe/i }));
     fireEvent.click(screen.getByRole('button', { name: /select portador que entrega/i }));
@@ -107,7 +110,9 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
     const numberInputs = document.querySelectorAll('input[type="number"]');
     fireEvent.change(numberInputs[0], { target: { value: '2' } });
     fireEvent.change(numberInputs[1], { target: { value: '5.5' } });
-    fireEvent.change(numberInputs[2], { target: { value: '75000' } });
+    fireEvent.change(valorInput, { target: { value: '75000' } });
+
+    expect(screen.getByText(/Estimado lote: \$412,500\.00 COP/i)).toBeInTheDocument();
 
     // Upload optional photo
     const fileInput = document.querySelector('input[type="file"]');

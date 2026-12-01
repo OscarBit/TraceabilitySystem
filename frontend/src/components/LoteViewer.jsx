@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
+import { useToastStore } from '../store/useToastStore';
 
 const ESTADO_BADGE = {
   Recibido: 'bg-yellow-900/50 text-yellow-300 border-yellow-500/40',
@@ -22,6 +23,15 @@ export default function LoteViewer() {
   const [showAnularModal, setShowAnularModal] = useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const [isAnulando, setIsAnulando] = useState(false);
+
+  useEffect(() => {
+    if (!showAnularModal) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowAnularModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showAnularModal]);
 
   // Estado & Foto del Lote
   const [isUpdatingEstado, setIsUpdatingEstado] = useState(false);
@@ -101,11 +111,19 @@ export default function LoteViewer() {
         await fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al actualizar el estado del lote');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error de estado',
+          message: err.detail || 'Error al actualizar el estado del lote',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert('Error de conexión al actualizar estado');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al actualizar estado',
+      });
     } finally {
       setIsUpdatingEstado(false);
     }
@@ -125,11 +143,19 @@ export default function LoteViewer() {
         await fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al guardar la fotografía del lote');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error de carga',
+          message: err.detail || 'Error al guardar la fotografía del lote',
+        });
       }
     } catch (err) {
       console.error(err);
-      alert(err.message || 'Error de conexión al subir la fotografía');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: err.message || 'Error de conexión al subir la fotografía',
+      });
     } finally {
       setIsUploadingLoteFoto(false);
     }
@@ -149,11 +175,19 @@ export default function LoteViewer() {
         await fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al agregar nota');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error al agregar nota',
+          message: err.detail || 'Error al agregar nota',
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión al agregar nota');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al agregar nota',
+      });
     } finally {
       setIsSavingNota(false);
     }
@@ -173,11 +207,19 @@ export default function LoteViewer() {
         await fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al editar nota');
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error al editar nota',
+          message: err.detail || 'Error al editar nota',
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión al editar nota');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al editar nota',
+      });
     } finally {
       setIsSavingNota(false);
     }
@@ -192,7 +234,11 @@ export default function LoteViewer() {
       setEntregaFotoUrl(url);
     } catch (err) {
       console.error(err);
-      alert(err.message || 'Error de conexión al subir la fotografía');
+      useToastStore.getState().addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: err.message || 'Error de conexión al subir la fotografía',
+      });
     } finally {
       setIsUploadingEntregaFoto(false);
     }
@@ -209,20 +255,21 @@ export default function LoteViewer() {
     const piedrasNum = parseInt(piedrasEntregadas, 10);
     const quilatesNum = parseFloat(quilatesEntregados);
 
+    const addToast = useToastStore.getState().addToast;
     if (Number.isNaN(piedrasNum) || piedrasNum < 0) {
-      alert('Ingresa una cantidad válida de piedras entregadas');
+      addToast({ type: 'warning', title: 'Validación', message: 'Ingresa una cantidad válida de piedras entregadas' });
       return;
     }
     if (Number.isNaN(quilatesNum) || quilatesNum <= 0) {
-      alert('Ingresa un peso válido en quilates entregados (> 0)');
+      addToast({ type: 'warning', title: 'Validación', message: 'Ingresa un peso válido en quilates entregados (> 0)' });
       return;
     }
     if (!entregaPortadorId) {
-      alert('Debes seleccionar el portador que retira');
+      addToast({ type: 'warning', title: 'Validación', message: 'Debes seleccionar el portador que retira' });
       return;
     }
     if (!identidadVerificada) {
-      alert('Debes confirmar la verificación de Cédula (CC) física del portador');
+      addToast({ type: 'warning', title: 'Validación', message: 'Debes confirmar la verificación de Cédula (CC) física del portador' });
       return;
     }
 
@@ -230,7 +277,11 @@ export default function LoteViewer() {
     const totalAcumuladoPiedras = (lote.piedras_entregadas || 0) + piedrasNum;
     const requiereDiscrepancia = !esEstimado && cerrarLote && totalAcumuladoPiedras < lote.cantidad_piedras;
     if (requiereDiscrepancia && !motivoDiscrepancia.trim()) {
-      alert('Debes ingresar el motivo de discrepancia al cerrar el lote con menos piedras de las recibidas');
+      addToast({
+        type: 'warning',
+        title: 'Motivo requerido',
+        message: 'Debes ingresar el motivo de discrepancia al cerrar el lote con menos piedras de las recibidas',
+      });
       return;
     }
 
@@ -266,11 +317,19 @@ export default function LoteViewer() {
         await fetchLote();
       } else {
         const err = await res.json();
-        alert(typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail));
+        addToast({
+          type: 'error',
+          title: 'Error al registrar entrega',
+          message: typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail),
+        });
       }
     } catch (err) {
       console.error(err);
-      alert('Error de conexión al registrar entrega');
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al registrar entrega',
+      });
     } finally {
       setIsSavingEntrega(false);
     }
@@ -284,8 +343,9 @@ export default function LoteViewer() {
   };
 
   const handleAnularLote = async () => {
+    const addToast = useToastStore.getState().addToast;
     if (!motivoAnulacion.trim()) {
-      alert('Debes escribir un motivo para anular el lote');
+      addToast({ type: 'warning', title: 'Motivo requerido', message: 'Debes escribir un motivo para anular el lote' });
       return;
     }
 
@@ -300,11 +360,19 @@ export default function LoteViewer() {
         fetchLote();
       } else {
         const err = await res.json();
-        alert(err.detail || 'Error al anular el lote');
+        addToast({
+          type: 'error',
+          title: 'Error al anular lote',
+          message: err.detail || 'Error al anular el lote',
+        });
       }
     } catch (e) {
       console.error(e);
-      alert('Error de conexión al anular el lote');
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al anular el lote',
+      });
     } finally {
       setIsAnulando(false);
     }
@@ -513,7 +581,7 @@ export default function LoteViewer() {
               </div>
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Fecha Registro</p>
-                <p className="text-base font-bold text-white">{new Date(lote.fecha_registro).toLocaleDateString()}</p>
+                <p className="text-base font-bold text-white">{new Date(lote.fecha_registro).toLocaleDateString('es-CO')}</p>
               </div>
             </div>
 
@@ -906,7 +974,11 @@ export default function LoteViewer() {
 
         {/* Modal de Anulación */}
         {showAnularModal && (
-          <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
+          >
             <div className="bg-card border border-red-500/50 p-8 rounded-2xl shadow-2xl max-w-md w-full relative">
               <h3 className="text-2xl font-bold text-red-400 mb-4">Anular Lote</h3>
               <p className="text-gray-300 mb-4">¿Estás seguro de que deseas anular el lote <strong>{loteId}</strong>? Esta acción invalidará todas las piedras asociadas y no se puede deshacer.</p>
