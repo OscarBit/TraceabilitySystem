@@ -11,5 +11,6 @@
 | [ADR-005](./ADR-005-control-campos-por-rol-y-blindaje-invariantes.md) | Control de Campos por Rol y Blindaje de Invariantes en Backend | Aceptado | 2026-11-30 |
 | [ADR-006](./ADR-006-endurecimiento-contratos-rbac-y-auditoria-ci.md) | Endurecimiento de Contratos RBAC, Drift Check Dinámico y Auditorías de Seguridad en CI | Aceptado | 2026-11-30 |
 | [ADR-007](./ADR-007-entregas-parciales-lote-y-facturacion-por-lote.md) | Entregas Parciales por Lote, Acta Recibido a Satisfacción y Facturación por Ítem | Aceptado | 2026-11-30 |
+| [ADR-008](./ADR-008-ingreso-granel-conteo-estimado.md) | Ingreso de Lotes a Granel por Conteo Estimado | Aceptado | 2026-12-01 |
 
 > Para el catálogo completo de reglas de negocio e invariantes (`RN-01` a `RN-12`), consultar [`docs/BUSINESS_RULES.md`](../BUSINESS_RULES.md).

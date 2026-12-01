@@ -1,6 +1,6 @@
 # Reglas de Negocio y Modelo de Dominio — Tracker System
 
-Este documento define el modelo de datos, las invariantes de dominio (`RN-01` a `RN-12`), los flujos operativos críticos y la hoja de ruta evolutiva del sistema **Tracker System** para la trazabilidad de esmeraldas y piedras preciosas.
+Este documento define el modelo de datos, las invariantes de dominio (`RN-01` a `RN-13`), los flujos operativos críticos y la hoja de ruta evolutiva del sistema **Tracker System** para la trazabilidad de esmeraldas y piedras preciosas.
 
 > **Fuente de verdad técnica**: [`backend/app/models.py`](../backend/app/models.py), [`backend/app/schemas/base.py`](../backend/app/schemas/base.py), [`backend/app/routers/`](../backend/app/routers/), [`backend/app/auth.py`](../backend/app/auth.py) y [`backend/app/utils/security.py`](../backend/app/utils/security.py).
 
@@ -90,6 +90,8 @@ erDiagram
         datetime fecha_entrega "nullable"
         string tipo_piedra "default Esmeralda"
         enum calidad "Fina | Comercial_A | Comercial_B | Comercial_C"
+        enum modo_conteo "Especifico | Estimado"
+        float peso_piedra_muestra_ct "nullable"
         enum estado_granel "Recibido | EnProceso | Entregado"
         datetime fecha_registro
         string qr_token "HMAC-SHA256 nullable"
@@ -174,6 +176,7 @@ erDiagram
 | **RN-10** | **Seguridad: JWT, 2FA TOTP y `qr_token` HMAC** | Todas las rutas protegidas requieren JWT Bearer (`HS256`, `exp` obligatorio, expiración `ACCESS_TOKEN_EXPIRE_MINUTES = 1440` min / 24h). El rol `Administrador` exige 2FA TOTP (`pyotp`): si no tiene `totp_secret`, `POST /auth/token` lo genera y responde HTTP `403` con `detail="2FA_SETUP_REQUIRED"` y header `X-Provisioning-URI`; si ya tiene secreto y falta código, responde `403` (`2FA_REQUIRED`); si es inválido, `401`. Para el rol `Operador`, `POST /piedras/{id}/estado` y `GET /piedras/{id}/historial` exigen `qr_token` / `token` válido verificado con `hmac.compare_digest` (HMAC-SHA256 sobre el `id` de la piedra, HTTP `403` si falta o es inválido). |
 | **RN-11** | **Entregas parciales por lote, cierre anticipado y Acta Recibido a Satisfacción** | `POST /lotes/{id}/entregas` permite registrar entregas parciales o totales tanto en lotes `Comercial_*` como `Fina` (si `piedra_ids` se envía en `Fina`, esas piedras pasan a `Entregado` en `HistorialEstadoPiedra`). Exige `identidad_verificada == True`, `portador_id` autorizado (salvo `Administrador`) y acumulados `<= cantidad_piedras` y `<= peso_total_ct`. Si el acumulado alcanza `cantidad_piedras`, el lote pasa automáticamente a `Entregado` (`fecha_entrega = UTC`). Si el acumulado es menor a `cantidad_piedras`: (1) con `cerrar_lote == False`, el lote pasa a `EnProceso`; (2) con `cerrar_lote == True` (cierre anticipado), exige `motivo_discrepancia` no vacío (HTTP `422`) antes de marcar `Entregado`. Cada entrega genera un registro `EntregaLote` apto para imprimir el Acta **Recibido a Satisfacción** (sin firma digital en pantalla y **sin** valores financieros). |
 | **RN-12** | **Notas editables en `EnProceso`, foto WebP opcional en lote y última nota** | Un `Lote` acepta `foto_url` (WebP vía `/upload/`) opcional en recepción o en cualquier estado no anulado. Las notas de proceso (`POST /lotes/{id}/notas` y `PUT /lotes/{id}/notas/{nota_id}`) son editables únicamente mientras el lote está en `Recibido` o `EnProceso` y la nota no pertenece a una entrega (`entrega_id is None`); las notas generadas por una entrega (`EntregaLote`) son inmutables. Tanto `LoteDetailResponse` como `OrdenLoteSummary` exponen `ultima_nota`, priorizando la nota más reciente (la de la última entrega si ya hubo entregas). |
+| **RN-13** | **Ingreso a granel por conteo estimado (`Estimado`)** | Exclusivo para lotes a granel (`Comercial_A/B/C`; HTTP `422` en `Fina`). En `LoteCreate`, con `modo_conteo == Estimado`, se exige `0 < peso_piedra_muestra_ct <= peso_total_ct` y el backend calcula `cantidad_piedras = max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`. `modo_conteo` es inmutable tras la creación. En `POST /lotes/{id}/entregas` y `PATCH /lotes/{id}/estado`, los lotes `Estimado` permiten entregar más o menos piedras que la estimación, requieren cierre manual (`cerrar_lote == True`) y no exigen `motivo_discrepancia`, manteniendo siempre `quilates_entregados <= peso_total_ct`. En `PUT /ordenes/{id}/cerrar`, si la OT incluye lotes activos `Estimado`, `piedras_entregadas` puede superar `piedras_recibidas` manteniendo `quilates_entregados <= quilates_recibidos`. |
 
 ---
 

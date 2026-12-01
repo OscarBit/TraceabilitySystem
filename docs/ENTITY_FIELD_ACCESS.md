@@ -93,6 +93,8 @@
 | `peso_total_ct` | `rw` | `r` | `r` | `r` | `r` |
 | `tipo_piedra` | `rw` | `r` | `r` | `r` | `r` |
 | `calidad` | `rw` | `r` | `r` | `r` | `r` |
+| `modo_conteo` | `rw` | `r` | `r` | `r` | `r` |
+| `peso_piedra_muestra_ct` | `rw` | `r` | `r` | `r` | `none` |
 | `estado_granel` | `rw` | `r` | `r` | `r` | `r` |
 | `responsable_id` | `rw` | `r` | `r` | `none` | `none` |
 | `portador_id` | `rw` | `r` | `none` | `r` | `r` |

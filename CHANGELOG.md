@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (CR-2026-008 / ADR-008 — Ingreso a Granel por Conteo Estimado)
+- **Conteo Estimado en Lotes a Granel (`RN-13`)**:
+  - Soporte en `Lote` para `modo_conteo` (`Especifico` | `Estimado`) y `peso_piedra_muestra_ct` (exclusivo para calidades `Comercial_A/B/C`; rechazado en `Fina` con `HTTP 422`), calculando `cantidad_piedras = max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`.
+  - Entregas y cierre en lotes `Estimado`: permiten entregar más o menos piedras que la estimación, requieren cierre manual (`cerrar_lote == True`) y no exigen `motivo_discrepancia`, manteniendo inviolable `quilates_entregados <= peso_total_ct`.
+  - Cierre de OT (`PUT /ordenes/{id}/cerrar`): soporta OTs con lotes `Estimado` cuyas piedras entregadas superen la estimación inicial.
+  - UI actualizada en `Recepcion.jsx`, `LoteViewer.jsx` y `OrdenTrabajoViewer.jsx`, junto con `ADR-008`, `docs/BUSINESS_RULES.md`, `docs/ENTITY_FIELD_ACCESS.md` y tests TDD en backend/frontend.
+
 ### Added (CR-2026-001 / ADR-007 — Entregas Parciales por Lote y Facturación por Ítem)
 - **Entregas Parciales y Notas por Lote (`EntregaLote`, `NotaLote`, `RN-11`, `RN-12`)**:
   - Soporte de entregas parciales o totales por lote (`POST /lotes/{id}/entregas`) tanto en lotes `Comercial_*` como `Fina` (con `piedra_ids` opcional para marcar piedras como `Entregado`).

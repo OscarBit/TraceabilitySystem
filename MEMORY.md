@@ -12,7 +12,10 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Backend uses `pytest` (including `tests/test_business_invariants.py` for YAML drift checks, role field filtering, and business invariants) and runs via GitHub Actions and a dedicated `docker-compose.test.yml`.
   - Frontend uses `vitest` and `@testing-library/react`.
 
-## 🕒 Recent Milestones (October – November 2026)
+## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-008 / ADR-008 — Ingreso a Granel por Conteo Estimado (`RN-13`, Dec 2026)**:
+  - Added `ModoConteoLote` (`Especifico` | `Estimado`) and `peso_piedra_muestra_ct` to `Lote` (with non-destructive migration in `migrations.py` and RBAC entries in `entity_field_access.yaml`).
+  - Bulk lots (`Comercial_A/B/C`) can now be registered by estimated stone count (`max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`), delivered with more or fewer stones than estimated, and closed manually (`cerrar_lote`) without mandatory `motivo_discrepancia`, while strictly preserving `quilates_entregados <= peso_total_ct`.
 - **CR-2026-001 / ADR-007 — Entregas Parciales por Lote, Acta Recibido a Satisfacción y Facturación por Ítem (Nov 2026)**:
   - Decoupled `OrdenTrabajo` closing from individual lot deliveries: `EntregaLote` and `NotaLote` enable partial deliveries across `Comercial_*` and `Fina` lots (`RN-11`), editable process notes in `EnProceso` + optional WebP lot photos (`RN-12`), early close with mandatory `motivo_discrepancia`, printable "Recibido a Satisfacción" receipt (without financial values or on-screen signature), per-lot `valor_por_quilate` itemized invoicing (`RN-08`), and mandatory `responsable_id` + `portador_id` at lot creation (`RN-05`).
 - **Domain Documentation, ADRs & Invariant Shielding (Nov 2026)**:
