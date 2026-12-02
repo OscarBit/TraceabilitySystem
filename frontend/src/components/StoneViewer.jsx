@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { useStoneStore } from '../store/useStoneStore';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
@@ -26,23 +27,58 @@ export default function StoneViewer() {
   const [ubicaciones, setUbicaciones] = useState([]);
   const [showNewProcesoModal, setShowNewProcesoModal] = useState(false);
   const [newProceso, setNewProceso] = useState({ nombre: '', descripcion: '' });
+  const [detalle, setDetalle] = useState(null);
+
+  // Split / Recortes modal
+  const [showSplitModal, setShowSplitModal] = useState(false);
+  const [splitPostCorteCt, setSplitPostCorteCt] = useState('');
+  const [splitRecortes, setSplitRecortes] = useState([{ peso_ct: '', plan_corte: '' }]);
+  const [splitNota, setSplitNota] = useState('');
+  const [splitFotoUrl, setSplitFotoUrl] = useState('');
+  const [isUploadingSplitFoto, setIsUploadingSplitFoto] = useState(false);
+  const [isSplitting, setIsSplitting] = useState(false);
+  const [recortesGenerados, setRecortesGenerados] = useState([]);
 
   useEffect(() => {
-    if (!showNewProcesoModal) return;
+    if (!showNewProcesoModal && !showSplitModal) return;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setShowNewProcesoModal(false);
+      if (e.key === 'Escape') {
+        setShowNewProcesoModal(false);
+        setShowSplitModal(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showNewProcesoModal]);
+  }, [showNewProcesoModal, showSplitModal]);
   const { estadosHistorial, setEstadosHistorial, updatePiedraState } = useStoneStore();
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const user = useAuthStore((state) => state.user);
+  const canWorkshop = isAdmin || ['Administrador', 'Operador', 'Tallador'].includes(user?.rol);
 
   useEffect(() => {
+    setRecortesGenerados([]);
+    fetchDetalle();
     fetchHistory();
     fetchProcesos();
     fetchUbicaciones();
-  }, [piedraId]);
+  }, [piedraId, qrToken]);
+
+  const fetchDetalle = async () => {
+    try {
+      const url = qrToken
+        ? `/piedras/${piedraId}/detalle?token=${encodeURIComponent(qrToken)}`
+        : `/piedras/${piedraId}/detalle`;
+      const res = await fetchAuth(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.id) {
+          setDetalle(data);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   const fetchProcesos = async () => {
     try {
@@ -126,7 +162,7 @@ export default function StoneViewer() {
   };
 
   const loadFormDataForState = (estadoName, historyArray = estadosHistorial) => {
-    const record = historyArray.find(h => h.estado_registrado === estadoName);
+    const record = [...historyArray].reverse().find(h => h.estado_registrado === estadoName);
     
     // Check if the state being viewed is older than the current actual state
     const currentActualState = historyArray.length > 0 ? historyArray[historyArray.length - 1].estado_registrado : 'Ingreso';
@@ -253,18 +289,207 @@ export default function StoneViewer() {
     }
   };
 
+  const handleSplitFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingSplitFoto(true);
+    const formPayload = new FormData();
+    formPayload.append('file', file);
+    try {
+      const res = await fetchAuth('/upload/image', { method: 'POST', body: formPayload });
+      if (res.ok) {
+        const data = await res.json();
+        setSplitFotoUrl(data.url);
+      } else {
+        useToastStore.getState().addToast({ type: 'error', title: 'Error de carga', message: 'Error al subir la fotografía' });
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsUploadingSplitFoto(false);
+    }
+  };
+
+  const handleConfirmSplit = async (e) => {
+    e.preventDefault();
+    const addToast = useToastStore.getState().addToast;
+    const postCorteNum = parseFloat(splitPostCorteCt);
+    const recortesPayload = splitRecortes.map((r) => ({
+      peso_ct: parseFloat(r.peso_ct),
+      plan_corte: r.plan_corte?.trim() || undefined,
+    }));
+
+    if (Number.isNaN(postCorteNum) || postCorteNum <= 0) {
+      addToast({ type: 'warning', title: 'Validación', message: 'El peso post-corte debe ser mayor a 0 ct' });
+      return;
+    }
+    if (recortesPayload.some((r) => Number.isNaN(r.peso_ct) || r.peso_ct <= 0)) {
+      addToast({ type: 'warning', title: 'Validación', message: 'Cada recorte debe tener un peso mayor a 0 ct' });
+      return;
+    }
+    if (!splitNota.trim()) {
+      addToast({ type: 'warning', title: 'Nota requerida', message: 'La nota justificativa es obligatoria' });
+      return;
+    }
+
+    setIsSplitting(true);
+    try {
+      const res = await fetchAuth(`/piedras/${piedraId}/split`, {
+        method: 'POST',
+        body: JSON.stringify({
+          peso_madre_post_corte_ct: postCorteNum,
+          recortes: recortesPayload,
+          notas: splitNota.trim(),
+          foto_url: splitFotoUrl || null,
+          qr_token: qrToken || undefined,
+        }),
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setRecortesGenerados(result.recortes_generados || []);
+        setShowSplitModal(false);
+        setSplitPostCorteCt('');
+        setSplitRecortes([{ peso_ct: '', plan_corte: '' }]);
+        setSplitNota('');
+        setSplitFotoUrl('');
+        await fetchDetalle();
+        await fetchHistory();
+        addToast({
+          type: 'success',
+          title: 'División registrada',
+          message: `Se generaron ${(result.recortes_generados || []).length} recorte(s) vinculados a ${piedraId}.`,
+        });
+      } else {
+        const err = await res.json();
+        addToast({
+          type: 'error',
+          title: 'Error al dividir piedra',
+          message: typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail),
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      addToast({ type: 'error', title: 'Error de conexión', message: 'Error de conexión al dividir la piedra' });
+    } finally {
+      setIsSplitting(false);
+    }
+  };
+
+  const latestConPeso = [...estadosHistorial].reverse().find((h) => h.peso_ct != null && h.peso_ct > 0);
+  const pesoPreCorte = detalle?.peso_ct ?? latestConPeso?.peso_ct ?? null;
+  const estadoActualPiedra = detalle?.estado_actual || (estadosHistorial.length > 0 ? estadosHistorial[estadosHistorial.length - 1].estado_registrado : 'Ingreso');
+  const canSplitStone = Boolean(
+    canWorkshop &&
+    !errorMsg &&
+    estadoActualPiedra !== 'Entregado' &&
+    detalle?.lote_estado !== 'Entregado' &&
+    detalle?.lote_is_active !== 0 &&
+    pesoPreCorte > 0
+  );
+  const sumRecortesCt = splitRecortes.reduce((acc, r) => acc + (parseFloat(r.peso_ct) || 0), 0);
+  const postCorteNum = parseFloat(splitPostCorteCt) || 0;
+  const splitTotalCt = Number((postCorteNum + sumRecortesCt).toFixed(4));
+  const splitWeightExceeded = pesoPreCorte != null && splitTotalCt > Number(pesoPreCorte.toFixed(4));
+  const splitFormInvalid =
+    postCorteNum <= 0 ||
+    splitRecortes.some((r) => !(parseFloat(r.peso_ct) > 0)) ||
+    !splitNota.trim() ||
+    splitWeightExceeded;
+
+  const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
+    ? import.meta.env.VITE_APP_URL
+    : window.location.origin;
+
   return (
     <div className="w-full max-w-4xl mx-auto bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6">
       
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <h2 className="text-2xl font-bold text-primary flex items-center gap-3">
           <button onClick={() => navigate(-1)} className="text-sm px-3 py-1 bg-border rounded hover:bg-gray-700 transition cursor-pointer">Volver</button>
           {errorMsg ? 'Error de Búsqueda' : (
             <>Trazabilidad Piedra: <span className="text-blue-400">{piedraId}</span></>
           )}
         </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {detalle?.lote_id && (
+            <button
+              type="button"
+              onClick={() => navigate(`/lotes/${detalle.lote_id}`)}
+              className="text-sm px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white font-semibold rounded-lg cursor-pointer"
+            >
+              Ver Lote ({detalle.lote_id})
+            </button>
+          )}
+          {canSplitStone && (
+            <button
+              type="button"
+              onClick={() => {
+                setSplitPostCorteCt('');
+                setSplitRecortes([{ peso_ct: '', plan_corte: '' }]);
+                setSplitNota('');
+                setSplitFotoUrl('');
+                setShowSplitModal(true);
+              }}
+              className="text-sm px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg cursor-pointer"
+            >
+              Dividir / Registrar Recorte
+            </button>
+          )}
+        </div>
       </div>
+
+      {detalle?.piedra_padre_id && (
+        <div className="p-3 bg-purple-900/20 border border-purple-500/40 rounded-lg flex flex-wrap items-center justify-between gap-2 text-sm print:hidden">
+          <span className="text-purple-200">
+            Recorte originado de la piedra madre <strong className="font-mono text-white">{detalle.piedra_padre_id}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate(`/trazabilidad/${detalle.piedra_padre_id}`)}
+            className="text-xs px-3 py-1 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded cursor-pointer"
+          >
+            Ver Piedra Madre
+          </button>
+        </div>
+      )}
+
+      {recortesGenerados.length > 0 && (
+        <div className="p-4 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-3" data-testid="recortes-qr-banner">
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <h3 className="text-sm font-bold text-emerald-300">
+              Recortes Generados ({recortesGenerados.length}) — Etiquetas QR
+            </h3>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              Imprimir QRs de Recortes
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {recortesGenerados.map((rec) => {
+              const targetUrl = `${appBaseUrl}/trazabilidad/${rec.id}${rec.qr_token ? `?token=${rec.qr_token}` : ''}`;
+              return (
+                <div key={rec.id} className="border border-gray-700 print:border-black rounded-lg p-3 flex flex-col items-center gap-2 bg-gray-900/40 print:bg-white">
+                  <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{rec.id}</span>
+                  <div className="p-2 bg-white rounded">
+                    <QRCodeSVG value={targetUrl} size={96} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/trazabilidad/${rec.id}${rec.qr_token ? `?token=${encodeURIComponent(rec.qr_token)}` : ''}`)}
+                    className="text-xs text-emerald-400 hover:underline font-semibold print:hidden cursor-pointer"
+                  >
+                    Abrir {rec.id}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {errorMsg ? (
         <div className="p-6 bg-red-900/20 border border-red-500/50 rounded-lg text-center">
@@ -433,7 +658,7 @@ export default function StoneViewer() {
 
       {/* Footer / Actions */}
       {!isReadOnly && (
-        <div className="flex justify-end mt-4">
+        <div className="flex justify-end mt-4 print:hidden">
           <button 
             onClick={handleSave}
             disabled={isSaving}
@@ -443,7 +668,217 @@ export default function StoneViewer() {
           </button>
         </div>
       )}
+
+      {/* Recortes derivados de esta piedra */}
+      {detalle?.recortes?.length > 0 && (
+        <div className="border border-purple-500/40 rounded-xl p-4 bg-purple-950/20 space-y-3 print:hidden">
+          <h3 className="text-sm font-bold text-purple-300">Recortes Derivados ({detalle.recortes.length})</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-gray-800/70 text-gray-300 border-b border-gray-700">
+                  <th className="p-2">Código</th>
+                  <th className="p-2">Estado</th>
+                  <th className="p-2">Peso (ct)</th>
+                  <th className="p-2">Forma / Plan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-700">
+                {detalle.recortes.map((rec) => {
+                  const genMatch = recortesGenerados.find((g) => g.id === rec.id);
+                  const navTarget = `/trazabilidad/${rec.id}${genMatch?.qr_token ? `?token=${encodeURIComponent(genMatch.qr_token)}` : ''}`;
+                  return (
+                    <tr key={rec.id} className="hover:bg-gray-800/40">
+                      <td className="p-2 font-mono">
+                        <button
+                          type="button"
+                          onClick={() => navigate(navTarget)}
+                          className="text-blue-400 hover:underline font-bold cursor-pointer"
+                        >
+                          {rec.id}
+                        </button>
+                      </td>
+                      <td className="p-2">{rec.estado_actual}</td>
+                      <td className="p-2 font-mono">{rec.peso_ct ?? '-'}</td>
+                      <td className="p-2">{rec.plan_corte || '-'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Historial cronológico de eventos (incluye splits en la misma fase) */}
+      {estadosHistorial.length > 0 && (
+        <div className="border border-gray-700 rounded-xl p-4 bg-gray-900/30 space-y-2 print:hidden">
+          <h3 className="text-sm font-bold text-gray-300">Historial Interno de Eventos</h3>
+          <div className="space-y-2">
+            {estadosHistorial.map((h, i) => (
+              <div key={h.id || i} className="p-2.5 bg-gray-800/40 border border-gray-700 rounded text-xs flex flex-wrap justify-between gap-2">
+                <div>
+                  <span className="font-bold text-blue-300">{h.estado_registrado}</span>
+                  {h.peso_ct != null && <span className="ml-2 font-mono text-white">{h.peso_ct} ct</span>}
+                  {h.notas && <p className="text-gray-300 mt-1">{h.notas}</p>}
+                </div>
+                <span className="text-gray-400">
+                  {h.fecha_actualizacion ? new Date(h.fecha_actualizacion).toLocaleString('es-CO') : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
         </>
+      )}
+
+      {/* Modal Dividir Piedra / Registrar Recorte (Fina) */}
+      {showSplitModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 overflow-y-auto"
+        >
+          <form onSubmit={handleConfirmSplit} className="bg-card border border-purple-500/50 p-6 rounded-2xl shadow-2xl max-w-xl w-full space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-xl font-bold text-purple-300">Dividir Piedra ({piedraId})</h3>
+              <span className="text-xs font-mono bg-gray-800 px-2.5 py-1 rounded text-gray-200">
+                Peso pre-corte: {pesoPreCorte} ct
+              </span>
+            </div>
+
+            <div>
+              <label htmlFor="split-madre-post-corte" className="text-xs font-semibold text-gray-300 block mb-1">
+                Peso Post-Corte de la Piedra Madre (ct) *
+              </label>
+              <input
+                id="split-madre-post-corte"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={splitPostCorteCt}
+                onChange={(e) => setSplitPostCorteCt(e.target.value)}
+                className="w-full p-2 bg-input border border-border rounded text-foreground text-sm"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-semibold text-gray-300">Recortes Generados (Sin guion antes de R)</span>
+                <button
+                  type="button"
+                  onClick={() => setSplitRecortes((prev) => [...prev, { peso_ct: '', plan_corte: '' }])}
+                  className="text-xs px-2.5 py-1 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded cursor-pointer"
+                >
+                  + Agregar Recorte
+                </button>
+              </div>
+              {splitRecortes.map((rec, idx) => {
+                const nextNum = (detalle?.recortes?.length || 0) + idx + 1;
+                return (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-end p-2 bg-gray-800/40 rounded border border-gray-700">
+                    <div className="col-span-5">
+                      <label htmlFor={`recorte-peso-${idx}`} className="text-[11px] text-gray-300 block mb-1">
+                        Peso Recorte {idx + 1} ({piedraId}R{nextNum}) *
+                      </label>
+                      <input
+                        id={`recorte-peso-${idx}`}
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={rec.peso_ct}
+                        onChange={(e) =>
+                          setSplitRecortes((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, peso_ct: e.target.value } : item))
+                          )
+                        }
+                        className="w-full p-2 bg-input border border-border rounded text-foreground text-xs"
+                      />
+                    </div>
+                    <div className="col-span-5">
+                      <label htmlFor={`recorte-plan-${idx}`} className="text-[11px] text-gray-300 block mb-1">
+                        Forma / Plan (Opcional)
+                      </label>
+                      <input
+                        id={`recorte-plan-${idx}`}
+                        type="text"
+                        value={rec.plan_corte}
+                        onChange={(e) =>
+                          setSplitRecortes((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, plan_corte: e.target.value } : item))
+                          )
+                        }
+                        className="w-full p-2 bg-input border border-border rounded text-foreground text-xs"
+                      />
+                    </div>
+                    <div className="col-span-2 flex justify-end">
+                      {splitRecortes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setSplitRecortes((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-xs px-2 py-1.5 bg-red-700 hover:bg-red-600 text-white rounded cursor-pointer"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={`p-2.5 rounded border text-xs font-mono ${splitWeightExceeded ? 'bg-red-950/40 border-red-500 text-red-300' : 'bg-emerald-950/30 border-emerald-500/40 text-emerald-300'}`}>
+              Post-Corte ({postCorteNum} ct) + Recortes ({Number(sumRecortesCt.toFixed(4))} ct) = {splitTotalCt} ct / Máx {pesoPreCorte} ct
+              {splitWeightExceeded && ' — Supera el peso previo de la piedra'}
+            </div>
+
+            <div>
+              <label htmlFor="split-nota-interna" className="text-xs font-semibold text-gray-300 block mb-1">
+                Nota Interna Obligatoria (Control interno, no visible en Acta del cliente) *
+              </label>
+              <textarea
+                id="split-nota-interna"
+                rows="2"
+                required
+                value={splitNota}
+                onChange={(e) => setSplitNota(e.target.value)}
+                placeholder="Explica el motivo de la partición o fractura..."
+                className="w-full p-2 bg-input border border-border rounded text-foreground text-sm resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-gray-300 block mb-1">Evidencia Fotográfica (Opcional · WebP)</label>
+              <div className="flex items-center gap-3">
+                <label className={`px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingSplitFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {isUploadingSplitFoto ? 'Subiendo...' : (splitFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
+                  <input type="file" accept="image/*" className="hidden" onChange={handleSplitFotoUpload} disabled={isUploadingSplitFoto} />
+                </label>
+                {splitFotoUrl && <img src={splitFotoUrl} alt="Evidencia división" className="w-12 h-12 object-cover rounded border border-gray-600" />}
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSplitModal(false)}
+                className="flex-1 py-2.5 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={isSplitting || isUploadingSplitFoto || splitFormInvalid}
+                className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
+              >
+                {isSplitting ? 'Guardando...' : 'Confirmar División'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Modal Nuevo Proceso */}

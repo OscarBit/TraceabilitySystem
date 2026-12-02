@@ -3,7 +3,16 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from typing import List, Optional
 from app.database import get_db
-from app.models import OrdenTrabajo, Lote, Persona, EstadoOrdenTrabajo, RolPersona, NotaLote, ModoConteoLote
+from app.models import (
+    CalidadLote,
+    EstadoOrdenTrabajo,
+    Lote,
+    ModoConteoLote,
+    NotaLote,
+    OrdenTrabajo,
+    Persona,
+    RolPersona,
+)
 from app.schemas.base import (
     OrdenTrabajoCreate,
     OrdenTrabajoResponse,
@@ -89,6 +98,8 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
                 "motivo_discrepancia": l.motivo_discrepancia,
                 "ultima_nota": _get_ultima_nota_lote(l.id, db),
                 "qr_token": l.qr_token,
+                "aprovechamiento_recortes": bool(l.aprovechamiento_recortes),
+                "piedras_recortes": l.piedras_recortes or 0,
             }
             for l in lotes
         ],
@@ -135,6 +146,11 @@ def create_orden(
     db: Session = Depends(get_db),
     current_user: Persona = Depends(get_current_user),
 ):
+    if current_user.rol not in (RolPersona.Administrador, RolPersona.Operador):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo Administradores u Operadores pueden abrir órdenes de trabajo",
+        )
     ot_id = next_sequence_id(db, OrdenTrabajo, "OT")
     nueva_ot = OrdenTrabajo(
         id=ot_id,
@@ -229,6 +245,11 @@ def cerrar_orden(
     db: Session = Depends(get_db),
     current_user: Persona = Depends(get_current_user),
 ):
+    if current_user.rol not in (RolPersona.Administrador, RolPersona.Operador):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo Administradores u Operadores pueden cerrar órdenes de trabajo",
+        )
     ot = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == id).first()
     if not ot:
         raise HTTPException(status_code=404, detail="Orden de trabajo no encontrada")
@@ -255,8 +276,29 @@ def cerrar_orden(
             status_code=400,
             detail=f"Los quilates entregados ({derived_quilates} ct) no pueden superar los recibidos ({ot.quilates_recibidos} ct)",
         )
-    has_estimado = any((l.modo_conteo or ModoConteoLote.Especifico) == ModoConteoLote.Estimado for l in activos)
-    if not has_estimado and derived_piedras > ot.piedras_recibidas:
+
+    for l in activos:
+        if round(l.quilates_entregados or 0.0, 4) > round(l.peso_total_ct, 4):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Los quilates entregados del lote {l.id} ({l.quilates_entregados} ct) superan su peso recibido ({l.peso_total_ct} ct)",
+            )
+        if l.calidad == CalidadLote.Fina:
+            max_fina = len(l.piedras) if l.piedras else (l.cantidad_piedras or 0)
+            if (l.piedras_entregadas or 0) > max_fina:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Las piedras entregadas del lote Fina {l.id} ({l.piedras_entregadas}) superan las registradas ({max_fina})",
+                )
+        else:
+            permite_extra = (l.modo_conteo or ModoConteoLote.Especifico) == ModoConteoLote.Estimado or bool(l.aprovechamiento_recortes)
+            if not permite_extra and (l.piedras_entregadas or 0) > (l.cantidad_piedras or 0):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Las piedras entregadas del lote {l.id} ({l.piedras_entregadas}) superan las recibidas ({l.cantidad_piedras})",
+                )
+
+    if not activos and derived_piedras > ot.piedras_recibidas:
         raise HTTPException(
             status_code=400,
             detail=f"Las piedras entregadas ({derived_piedras}) no pueden superar las recibidas ({ot.piedras_recibidas})",

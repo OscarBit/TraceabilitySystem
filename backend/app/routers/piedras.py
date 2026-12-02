@@ -1,87 +1,200 @@
+import re
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from datetime import datetime
-from app.database import get_db
-from app.models import Piedra, HistorialEstadoPiedra, EstadoPiedra
-from app.schemas.base import PiedraEstadoUpdate, HistorialEstadoResponse, PlanCorteUpdate
+
 from app.auth import get_current_user
-from app.utils.security import verify_qr_token
+from app.database import get_db
+from app.models import (
+    CalidadLote,
+    EstadoOrdenTrabajo,
+    EstadoPiedra,
+    HistorialEstadoPiedra,
+    Lote,
+    OrdenTrabajo,
+    Piedra,
+    RegistroRecorteLote,
+    RolPersona,
+)
+from app.schemas.base import (
+    HistorialEstadoResponse,
+    PiedraDetailResponse,
+    PiedraEstadoUpdate,
+    PiedraSplitRequest,
+    PiedraSplitResponse,
+    PlanCorteUpdate,
+)
 from app.utils.field_access import filter_fields_for_role
+from app.utils.security import generate_qr_token, verify_qr_token
 
 router = APIRouter(prefix="/piedras", tags=["piedras"])
 
+WORKSHOP_ROLES = (RolPersona.Administrador, RolPersona.Operador, RolPersona.Tallador)
+
+
+def require_workshop_role(current_user) -> None:
+    if current_user.rol not in WORKSHOP_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos operativos para modificar o registrar trazabilidad.",
+        )
+
+
+def verify_stone_qr_if_restricted(piedra: Piedra, qr_token: Optional[str], current_user) -> None:
+    if current_user.rol in (RolPersona.Operador, RolPersona.Tallador) and piedra.qr_token:
+        if not qr_token or not verify_qr_token(piedra.id, qr_token):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Token QR no válido o ausente. Debe escanear el código QR físico original de la piedra.",
+            )
+
+
+def get_latest_historial(db: Session, piedra_id: str) -> Optional[HistorialEstadoPiedra]:
+    return (
+        db.query(HistorialEstadoPiedra)
+        .filter(HistorialEstadoPiedra.piedra_id == piedra_id)
+        .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
+        .first()
+    )
+
+
+def serialize_registro_recorte(reg: RegistroRecorteLote) -> dict:
+    return {
+        "id": reg.id,
+        "lote_id": reg.lote_id,
+        "piedra_madre_id": reg.piedra_madre_id,
+        "entrega_id": reg.entrega_id,
+        "autor_id": reg.autor_id,
+        "autor_nombre": reg.autor.nombre if reg.autor else None,
+        "cantidad_recortes": reg.cantidad_recortes,
+        "peso_recortes_ct": reg.peso_recortes_ct,
+        "nota": reg.nota,
+        "foto_url": reg.foto_url,
+        "fecha_registro": reg.fecha_registro,
+    }
+
+
+def _serialize_piedra_summary(piedra: Piedra, db: Session) -> dict:
+    hist = get_latest_historial(db, piedra.id)
+    return {
+        "id": piedra.id,
+        "estado_actual": piedra.estado_actual,
+        "piedra_padre_id": piedra.piedra_padre_id,
+        "peso_ct": hist.peso_ct if hist else None,
+        "tallador_id": hist.tallador_id if hist else None,
+        "plan_corte": hist.plan_corte if hist else None,
+        "proceso_id": hist.proceso_id if hist else None,
+    }
+
+
 @router.post("/{id}/estado", response_model=HistorialEstadoResponse)
-def update_piedra_estado(id: str, data: PiedraEstadoUpdate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+def update_piedra_estado(
+    id: str,
+    data: PiedraEstadoUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+
     piedra = db.query(Piedra).filter(Piedra.id == id).first()
     if not piedra:
         raise HTTPException(status_code=404, detail="Piedra no encontrada")
-        
-    # Regla anti-falsificación / enumeración: Si el usuario es Operador, debe proveer el token QR válido
-    if current_user.rol.value == "Operador" and piedra.qr_token:
-        if not data.qr_token or not verify_qr_token(piedra.id, data.qr_token):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Token QR no válido o ausente. Debe escanear el código QR físico original de la piedra."
-            )
-        
+
+    verify_stone_qr_if_restricted(piedra, data.qr_token, current_user)
+
+    # RN-03: Mantener verificación de estado Entregado (403) antes de otras validaciones
     if piedra.estado_actual == EstadoPiedra.Entregado:
-        # Business rule: If it's already "Entregado", we can only update notes
         if data.estado != EstadoPiedra.Entregado:
-             raise HTTPException(status_code=403, detail="No se puede cambiar el estado de una piedra Entregada")
-             
-        # Check that physical measures are the same as the previous state
-        last_hist = db.query(HistorialEstadoPiedra).filter(
-            HistorialEstadoPiedra.piedra_id == id
-        ).order_by(HistorialEstadoPiedra.fecha_actualizacion.desc()).first()
-        
+            raise HTTPException(status_code=403, detail="No se puede cambiar el estado de una piedra Entregada")
+
+        last_hist = get_latest_historial(db, id)
         if last_hist:
-            if (data.peso_ct != last_hist.peso_ct or
-                data.longitud_mm != last_hist.longitud_mm or
-                data.ancho_mm != last_hist.ancho_mm or
-                data.profundo_mm != last_hist.profundo_mm):
+            if (
+                data.peso_ct != last_hist.peso_ct
+                or data.longitud_mm != last_hist.longitud_mm
+                or data.ancho_mm != last_hist.ancho_mm
+                or data.profundo_mm != last_hist.profundo_mm
+            ):
                 raise HTTPException(status_code=403, detail="Las medidas físicas no pueden cambiar en estado Entregado")
 
-    if data.peso_ct is not None:
-        # Business rule: Weight in subsequent states cannot be greater than Ingreso weight
-        if data.estado != EstadoPiedra.Ingreso:
-            ingreso_hist = db.query(HistorialEstadoPiedra).filter(
-                HistorialEstadoPiedra.piedra_id == id,
-                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso
-            ).first()
-            if ingreso_hist and ingreso_hist.peso_ct is not None:
-                if data.peso_ct > ingreso_hist.peso_ct:
-                    raise HTTPException(status_code=400, detail=f"El peso no puede ser mayor al de Ingreso ({ingreso_hist.peso_ct} ct)")
+    lote = db.query(Lote).filter(Lote.id == piedra.lote_id).first()
+    if lote and lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede modificar una piedra de un lote anulado")
 
-        # Business rule: The total sum of stones' weights cannot exceed the Lot's total weight
-        from app.models import Lote
-        lote = db.query(Lote).filter(Lote.id == piedra.lote_id).first()
+    if data.estado == EstadoPiedra.Ingreso:
+        non_ingreso = (
+            db.query(HistorialEstadoPiedra)
+            .filter(
+                HistorialEstadoPiedra.piedra_id == id,
+                HistorialEstadoPiedra.estado_registrado != EstadoPiedra.Ingreso,
+            )
+            .first()
+        )
+        if non_ingreso:
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede retroceder una piedra al estado Ingreso después de haber avanzado en el proceso",
+            )
+
+    latest_hist = get_latest_historial(db, id)
+
+    if data.peso_ct is not None:
+        if data.estado != EstadoPiedra.Ingreso:
+            ingreso_hist = (
+                db.query(HistorialEstadoPiedra)
+                .filter(
+                    HistorialEstadoPiedra.piedra_id == id,
+                    HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+                )
+                .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+                .first()
+            )
+            if ingreso_hist and ingreso_hist.peso_ct is not None:
+                if round(data.peso_ct, 4) > round(ingreso_hist.peso_ct, 4):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"El peso no puede ser mayor al de Ingreso ({ingreso_hist.peso_ct} ct)",
+                    )
+
+        if latest_hist and latest_hist.peso_ct is not None:
+            if round(data.peso_ct, 4) > round(latest_hist.peso_ct, 4):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El peso no puede aumentar respecto al último peso registrado ({latest_hist.peso_ct} ct)",
+                )
+
         if lote:
-            suma_otros = 0
+            suma_otros = 0.0
             for otra_piedra in lote.piedras:
                 if otra_piedra.id != id:
-                    latest_hist = db.query(HistorialEstadoPiedra).filter(
-                        HistorialEstadoPiedra.piedra_id == otra_piedra.id
-                    ).order_by(HistorialEstadoPiedra.fecha_actualizacion.desc()).first()
-                    if latest_hist and latest_hist.peso_ct is not None:
-                        suma_otros += latest_hist.peso_ct
-            
-            if (suma_otros + data.peso_ct) > lote.peso_total_ct:
-                raise HTTPException(status_code=400, detail=f"La suma de los pesos ({suma_otros + data.peso_ct} ct) excede el peso total del lote ({lote.peso_total_ct} ct)")
+                    otra_hist = get_latest_historial(db, otra_piedra.id)
+                    if otra_hist and otra_hist.peso_ct is not None:
+                        suma_otros += otra_hist.peso_ct
 
-    # Business rule: "Desbaste" inherits "plan_corte" if not provided
+            if round(suma_otros + data.peso_ct, 4) > round(lote.peso_total_ct, 4):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"La suma de los pesos ({round(suma_otros + data.peso_ct, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)",
+                )
+
+    # RN-04: "Desbaste" hereda "plan_corte" de Ingreso si no se provee
     plan_corte = data.plan_corte
     if data.estado == EstadoPiedra.Desbaste and not plan_corte:
-        ingreso_hist = db.query(HistorialEstadoPiedra).filter(
-            HistorialEstadoPiedra.piedra_id == id,
-            HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso
-        ).first()
+        ingreso_hist = (
+            db.query(HistorialEstadoPiedra)
+            .filter(
+                HistorialEstadoPiedra.piedra_id == id,
+                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+            )
+            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+            .first()
+        )
         if ingreso_hist:
             plan_corte = ingreso_hist.plan_corte
-            
-    # Update actual status in Piedra
+
     piedra.estado_actual = data.estado
-    
-    # Create new history record
+
     nuevo_historial = HistorialEstadoPiedra(
         piedra_id=id,
         estado_registrado=data.estado,
@@ -94,62 +207,275 @@ def update_piedra_estado(id: str, data: PiedraEstadoUpdate, db: Session = Depend
         ubicacion_id=data.ubicacion_id,
         tallador_id=data.tallador_id,
         foto_url=data.foto_url,
-        notas=data.notas
+        notas=data.notas,
     )
-    
+
     db.add(nuevo_historial)
     db.commit()
     db.refresh(nuevo_historial)
-    
+
     return filter_fields_for_role("HistorialEstadoPiedra", nuevo_historial, current_user.rol)
 
-@router.get("/{id}/historial", response_model=list[HistorialEstadoResponse])
-def get_piedra_historial(id: str, token: str = None, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+
+@router.get("/{id}/detalle", response_model=PiedraDetailResponse)
+def get_piedra_detalle(
+    id: str,
+    token: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
     piedra = db.query(Piedra).filter(Piedra.id == id).first()
     if not piedra:
         raise HTTPException(status_code=404, detail="Piedra no encontrada")
 
-    # Si es operador y la piedra tiene token asignado, debe presentar el token correcto
-    if current_user.rol.value == "Operador" and piedra.qr_token:
-        if not token or not verify_qr_token(piedra.id, token):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Token QR no válido o ausente. Debe escanear el código QR físico original de la piedra."
-            )
+    verify_stone_qr_if_restricted(piedra, token, current_user)
 
-    historial = db.query(HistorialEstadoPiedra).filter(
-        HistorialEstadoPiedra.piedra_id == id
-    ).order_by(HistorialEstadoPiedra.fecha_actualizacion.asc()).all()
-        
+    latest_hist = get_latest_historial(db, piedra.id)
+    lote = piedra.lote
+    recortes = [_serialize_piedra_summary(child, db) for child in piedra.recortes]
+
+    payload = {
+        "id": piedra.id,
+        "lote_id": piedra.lote_id,
+        "estado_actual": piedra.estado_actual,
+        "piedra_padre_id": piedra.piedra_padre_id,
+        "peso_ct": latest_hist.peso_ct if latest_hist else None,
+        "tallador_id": latest_hist.tallador_id if latest_hist else None,
+        "plan_corte": latest_hist.plan_corte if latest_hist else None,
+        "proceso_id": latest_hist.proceso_id if latest_hist else None,
+        "recortes": recortes,
+        "lote_estado": lote.estado_granel if lote else None,
+        "lote_is_active": lote.is_active if lote else None,
+    }
+    return filter_fields_for_role("Piedra", payload, current_user.rol)
+
+
+@router.get("/{id}/historial", response_model=list[HistorialEstadoResponse])
+def get_piedra_historial(
+    id: str,
+    token: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    piedra = db.query(Piedra).filter(Piedra.id == id).first()
+    if not piedra:
+        raise HTTPException(status_code=404, detail="Piedra no encontrada")
+
+    verify_stone_qr_if_restricted(piedra, token, current_user)
+
+    historial = (
+        db.query(HistorialEstadoPiedra)
+        .filter(HistorialEstadoPiedra.piedra_id == id)
+        .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+        .all()
+    )
+
     return filter_fields_for_role("HistorialEstadoPiedra", historial, current_user.rol)
 
+
 @router.patch("/{id}/plan_corte")
-def update_plan_corte(id: str, data: PlanCorteUpdate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+def update_plan_corte(
+    id: str,
+    data: PlanCorteUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+
     piedra = db.query(Piedra).filter(Piedra.id == id).first()
     if not piedra:
         raise HTTPException(status_code=404, detail="Piedra no encontrada")
-        
-    last_hist = db.query(HistorialEstadoPiedra).filter(
-        HistorialEstadoPiedra.piedra_id == id
-    ).order_by(HistorialEstadoPiedra.fecha_actualizacion.desc()).first()
+
+    if piedra.estado_actual == EstadoPiedra.Entregado:
+        raise HTTPException(status_code=403, detail="No se puede cambiar el plan de corte de una piedra Entregada")
+
+    lote = db.query(Lote).filter(Lote.id == piedra.lote_id).first()
+    if lote and lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede modificar una piedra de un lote anulado")
+
+    last_hist = get_latest_historial(db, id)
 
     if last_hist:
-        # Business rule: If it's already "Entregado", we cannot change the plan de corte
-        if piedra.estado_actual == EstadoPiedra.Entregado:
-            raise HTTPException(status_code=403, detail="No se puede cambiar el plan de corte de una piedra Entregada")
-            
-        # Update existing last history record
         last_hist.plan_corte = data.plan_corte
         db.commit()
     else:
-        # Create a new history record for 'Ingreso' state with this plan_corte
         nuevo_historial = HistorialEstadoPiedra(
             piedra_id=id,
             estado_registrado=EstadoPiedra.Ingreso,
             plan_corte=data.plan_corte,
-            proceso_id=data.proceso_id
+            proceso_id=data.proceso_id,
         )
         db.add(nuevo_historial)
         db.commit()
-        
+
     return {"message": "Plan de corte actualizado", "plan_corte": data.plan_corte}
+
+
+@router.post("/{id}/split", response_model=PiedraSplitResponse)
+def split_piedra_fina(
+    id: str,
+    data: PiedraSplitRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+
+    madre = db.query(Piedra).filter(Piedra.id == id).first()
+    if not madre:
+        raise HTTPException(status_code=404, detail="Piedra madre no encontrada")
+
+    verify_stone_qr_if_restricted(madre, data.qr_token, current_user)
+
+    if madre.estado_actual == EstadoPiedra.Entregado:
+        raise HTTPException(status_code=403, detail="No se puede dividir una piedra que ya fue Entregada")
+
+    lote = db.query(Lote).filter(Lote.id == madre.lote_id).first()
+    if not lote:
+        raise HTTPException(status_code=404, detail="Lote asociado no encontrado")
+    if lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede dividir una piedra de un lote anulado")
+    if lote.orden_trabajo_id:
+        ot = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == lote.orden_trabajo_id).first()
+        if ot and ot.estado == EstadoOrdenTrabajo.Anulada:
+            raise HTTPException(status_code=400, detail="No se puede dividir una piedra de una OT anulada")
+    if lote.calidad != CalidadLote.Fina:
+        raise HTTPException(status_code=400, detail="El splitting individual de piedras solo aplica para calidad Fina")
+    if lote.estado_granel == "Entregado":
+        raise HTTPException(status_code=400, detail="No se pueden registrar recortes en un lote ya entregado")
+
+    latest_hist = get_latest_historial(db, madre.id)
+    if not latest_hist or latest_hist.peso_ct is None or latest_hist.peso_ct <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="La piedra madre debe tener un peso registrado (> 0 ct) antes de registrar recortes",
+        )
+
+    peso_pre_corte = latest_hist.peso_ct
+    suma_recortes = round(sum(r.peso_ct for r in data.recortes), 4)
+    total_resultante = round(data.peso_madre_post_corte_ct + suma_recortes, 4)
+
+    if total_resultante > round(peso_pre_corte, 4):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Conservación de peso violada: peso post-corte ({data.peso_madre_post_corte_ct} ct) "
+                f"+ recortes ({suma_recortes} ct) = {total_resultante} ct supera el peso previo ({peso_pre_corte} ct)"
+            ),
+        )
+
+    suma_otros = 0.0
+    for otra in lote.piedras:
+        if otra.id != madre.id:
+            otra_hist = get_latest_historial(db, otra.id)
+            if otra_hist and otra_hist.peso_ct is not None:
+                suma_otros += otra_hist.peso_ct
+
+    if round(suma_otros + total_resultante, 4) > round(lote.peso_total_ct, 4):
+        raise HTTPException(
+            status_code=400,
+            detail=f"La suma resultante ({round(suma_otros + total_resultante, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)",
+        )
+
+    # Determinar siguiente índice secuencial sin guion antes de R ({madre.id}R1, R2, ...)
+    child_pattern = re.compile(rf"^{re.escape(madre.id)}R(\d+)$")
+    existing_children = db.query(Piedra.id).filter(Piedra.id.like(f"{madre.id}R%")).all()
+    max_seq = 0
+    for (cid,) in existing_children:
+        match = child_pattern.fullmatch(cid)
+        if match:
+            seq = int(match.group(1))
+            if seq > max_seq:
+                max_seq = seq
+
+    nota_split = data.notas.strip()
+    recortes_generados = []
+
+    try:
+        for idx, rec in enumerate(data.recortes, start=1):
+            rec_id = f"{madre.id}R{max_seq + idx}"
+            if len(rec_id) > 50:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El código del recorte excede la longitud máxima permitida (50 caracteres)",
+                )
+            rec_qr = generate_qr_token(rec_id)
+            nueva_piedra = Piedra(
+                id=rec_id,
+                lote_id=lote.id,
+                piedra_padre_id=madre.id,
+                estado_actual=EstadoPiedra.Ingreso,
+                qr_token=rec_qr,
+            )
+            db.add(nueva_piedra)
+            db.flush()
+
+            rec_nota = rec.notas.strip() if rec.notas and rec.notas.strip() else f"Recorte originado de {madre.id}: {nota_split}"
+            db.add(
+                HistorialEstadoPiedra(
+                    piedra_id=rec_id,
+                    estado_registrado=EstadoPiedra.Ingreso,
+                    peso_ct=round(rec.peso_ct, 4),
+                    longitud_mm=rec.longitud_mm,
+                    ancho_mm=rec.ancho_mm,
+                    profundo_mm=rec.profundo_mm,
+                    plan_corte=rec.plan_corte if rec.plan_corte is not None else latest_hist.plan_corte,
+                    proceso_id=rec.proceso_id if rec.proceso_id is not None else (data.proceso_id if data.proceso_id is not None else latest_hist.proceso_id),
+                    ubicacion_id=rec.ubicacion_id if rec.ubicacion_id is not None else (data.ubicacion_id if data.ubicacion_id is not None else latest_hist.ubicacion_id),
+                    tallador_id=rec.tallador_id if rec.tallador_id is not None else (data.tallador_id if data.tallador_id is not None else latest_hist.tallador_id),
+                    foto_url=data.foto_url,
+                    notas=rec_nota,
+                )
+            )
+            recortes_generados.append({"id": rec_id, "qr_token": rec_qr})
+
+        # Actualizar peso reducido post-corte de la piedra madre (conserva su estado e ID)
+        db.add(
+            HistorialEstadoPiedra(
+                piedra_id=madre.id,
+                estado_registrado=madre.estado_actual,
+                peso_ct=round(data.peso_madre_post_corte_ct, 4),
+                longitud_mm=data.longitud_mm,
+                ancho_mm=data.ancho_mm,
+                profundo_mm=data.profundo_mm,
+                plan_corte=latest_hist.plan_corte,
+                proceso_id=data.proceso_id if data.proceso_id is not None else latest_hist.proceso_id,
+                ubicacion_id=data.ubicacion_id if data.ubicacion_id is not None else latest_hist.ubicacion_id,
+                tallador_id=data.tallador_id if data.tallador_id is not None else latest_hist.tallador_id,
+                foto_url=data.foto_url,
+                notas=f"[SPLIT] {nota_split}",
+            )
+        )
+
+        lote.aprovechamiento_recortes = True
+        lote.piedras_recortes = (lote.piedras_recortes or 0) + len(data.recortes)
+        if lote.estado_granel == "Recibido":
+            lote.estado_granel = "EnProceso"
+
+        reg = RegistroRecorteLote(
+            lote_id=lote.id,
+            piedra_madre_id=madre.id,
+            entrega_id=None,
+            autor_id=current_user.id,
+            cantidad_recortes=len(data.recortes),
+            peso_recortes_ct=suma_recortes,
+            nota=nota_split,
+            foto_url=data.foto_url,
+        )
+        db.add(reg)
+        db.commit()
+        db.refresh(reg)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Conflicto de concurrencia al generar códigos de recorte. Intente nuevamente.",
+        )
+
+    return {
+        "piedra_madre_id": madre.id,
+        "peso_madre_pre_corte_ct": peso_pre_corte,
+        "peso_madre_post_corte_ct": round(data.peso_madre_post_corte_ct, 4),
+        "lote_id": lote.id,
+        "recortes_generados": filter_fields_for_role("Piedra", recortes_generados, current_user.rol),
+        "registro_recorte": filter_fields_for_role("RegistroRecorteLote", serialize_registro_recorte(reg), current_user.rol),
+    }

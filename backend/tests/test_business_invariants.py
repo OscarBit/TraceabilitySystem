@@ -9,6 +9,7 @@ from app.models import (
     Persona,
     Piedra,
     Proceso,
+    RegistroRecorteLote,
     RolPersona,
     Ubicacion,
 )
@@ -21,9 +22,11 @@ from app.schemas.base import (
     OrdenLoteSummary,
     OrdenTrabajoResponse,
     PersonaResponse,
+    PiedraDetailResponse,
     PiedraListDetailResponse,
     PiedraQRResponse,
     ProcesoResponse,
+    RegistroRecorteLoteResponse,
     UbicacionResponse,
 )
 from app.database import Base
@@ -73,6 +76,7 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "HistorialEstadoPiedra": HistorialEstadoPiedra,
         "EntregaLote": EntregaLote,
         "NotaLote": NotaLote,
+        "RegistroRecorteLote": RegistroRecorteLote,
     }
     assert set(discovered_models.keys()) == set(models_map.keys()), (
         f"Modelos ORM no registrados en el Drift Check: {set(discovered_models.keys()) ^ set(models_map.keys())}"
@@ -83,10 +87,11 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "Proceso": [ProcesoResponse],
         "Lote": [LoteResponse, LoteDetailResponse, OrdenLoteSummary],
         "OrdenTrabajo": [OrdenTrabajoResponse],
-        "Piedra": [PiedraQRResponse, PiedraListDetailResponse],
+        "Piedra": [PiedraQRResponse, PiedraListDetailResponse, PiedraDetailResponse],
         "HistorialEstadoPiedra": [HistorialEstadoResponse],
         "EntregaLote": [EntregaLoteResponse],
         "NotaLote": [NotaLoteResponse],
+        "RegistroRecorteLote": [RegistroRecorteLoteResponse],
     }
     errors = validate_yaml_coverage(models_map, schemas_map)
     assert errors == [], f"Drift detectado en entity_field_access.yaml: {errors}"
@@ -660,4 +665,192 @@ def test_rn13_ingreso_granel_conteo_estimado(client, test_db, auth_headers_opera
     assert lote_2_closed["estado_granel"] == "Entregado"
     assert lote_2_closed["piedras_entregadas"] == 80
     assert lote_2_closed["motivo_discrepancia"] is None
+
+
+def _ensure_role_user(test_db, username: str, rol: RolPersona, cedula: str) -> dict[str, str]:
+    db = test_db()
+    user = db.query(Persona).filter(Persona.username == username).first()
+    if not user:
+        user = Persona(
+            nombre=f"Role {username}",
+            rol=rol,
+            username=username,
+            password_hash=get_password_hash("rolepass123"),
+            cedula=cedula,
+            telefono="3009990000",
+        )
+        db.add(user)
+        db.commit()
+    db.close()
+    return _headers_for(username, rol.value)
+
+
+def test_strict_rbac_tallador_cliente_portador_and_qr_enforcement(
+    client, test_db, auth_headers_admin, auth_headers_operador
+):
+    tallador_headers = _ensure_tallador(test_db)
+    cliente_headers = _ensure_role_user(test_db, "cliente_rbac_test", RolPersona.Cliente, "1010202030")
+    portador_headers = _ensure_role_user(test_db, "portador_rbac_test", RolPersona.Portador, "3030404050")
+    portador_id = _ensure_portador_bi(test_db)
+
+    # Crear OT + Lote Fina válido por Operador
+    ot_res = client.post("/ordenes/", json={"cliente_id": 1}, headers=auth_headers_operador)
+    assert ot_res.status_code == 200
+    ot_id = ot_res.json()["id"]
+
+    lote_res = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 1,
+            "peso_total_ct": 5.0,
+            "calidad": "Fina",
+        },
+        headers=auth_headers_operador,
+    )
+    assert lote_res.status_code == 200
+    lote_id = lote_res.json()["id"]
+    piedra_id = lote_res.json()["piedras_generadas"][0]["id"]
+    piedra_qr = lote_res.json()["piedras_generadas"][0]["qr_token"]
+
+    # 1. Tallador NO puede recibir (POST /lotes/, POST /ordenes/) ni entregar/cerrar (POST /lotes/{id}/entregas, PUT /ordenes/{id}/cerrar)
+    assert (
+        client.post(
+            "/lotes/",
+            json={"cliente_id": 1, "responsable_id": 1, "portador_id": portador_id, "cantidad_piedras": 1, "peso_total_ct": 2.0},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+    assert client.post("/ordenes/", json={"cliente_id": 1}, headers=tallador_headers).status_code == 403
+    assert (
+        client.post(
+            f"/lotes/{lote_id}/entregas",
+            json={"piedras_entregadas": 1, "quilates_entregados": 2.0, "portador_id": portador_id, "identidad_verificada": True},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.put(
+            f"/ordenes/{ot_id}/cerrar",
+            json={"identidad_verificada": True},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+
+    # 2. Tallador en PATCH /lotes/{id}/estado: puede cambiar estado_granel/foto_url, NO quilates/piedras/valor_por_quilate
+    assert (
+        client.patch(
+            f"/lotes/{lote_id}/estado",
+            json={"estado_granel": "EnProceso", "foto_url": "/uploads/taller.webp"},
+            headers=tallador_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/lotes/{lote_id}/estado",
+            json={"piedras_entregadas": 1},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/lotes/{lote_id}/estado",
+            json={"quilates_entregados": 1.0},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+
+    # 3. RN-10 para Tallador y Operador en /piedras/{id}/* (sin token -> 403)
+    assert client.get(f"/piedras/{piedra_id}/historial", headers=tallador_headers).status_code == 403
+    assert client.get(f"/piedras/{piedra_id}/detalle", headers=tallador_headers).status_code == 403
+    assert client.get(f"/piedras/{piedra_id}/detalle", headers=auth_headers_operador).status_code == 403
+    assert (
+        client.post(
+            f"/piedras/{piedra_id}/estado",
+            json={"estado": "Ingreso", "peso_ct": 4.0},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/piedras/{piedra_id}/split",
+            json={"peso_madre_post_corte_ct": 2.0, "recortes": [{"peso_ct": 1.0}], "notas": "Sin QR"},
+            headers=tallador_headers,
+        ).status_code
+        == 403
+    )
+
+    # Registrar Ingreso con token válido para probar split
+    assert (
+        client.post(
+            f"/piedras/{piedra_id}/estado",
+            json={"estado": "Ingreso", "peso_ct": 4.0, "qr_token": piedra_qr},
+            headers=tallador_headers,
+        ).status_code
+        == 200
+    )
+
+    # 4. Cliente y Portador rechazados con 403 en TODOS los endpoints de escritura
+    for role_headers in (cliente_headers, portador_headers):
+        assert client.post("/ordenes/", json={"cliente_id": 1}, headers=role_headers).status_code == 403
+        assert (
+            client.post(
+                "/lotes/",
+                json={"cliente_id": 1, "responsable_id": 1, "portador_id": portador_id, "cantidad_piedras": 1, "peso_total_ct": 2.0},
+                headers=role_headers,
+            ).status_code
+            == 403
+        )
+        assert client.patch(f"/lotes/{lote_id}/estado", json={"estado_granel": "EnProceso"}, headers=role_headers).status_code == 403
+        assert client.post(f"/lotes/{lote_id}/notas", json={"contenido": "Hack"}, headers=role_headers).status_code == 403
+        assert client.post(f"/lotes/{lote_id}/recortes", json={"nota": "Hack"}, headers=role_headers).status_code == 403
+        assert (
+            client.post(
+                f"/lotes/{lote_id}/entregas",
+                json={"piedras_entregadas": 1, "quilates_entregados": 1.0, "portador_id": portador_id, "identidad_verificada": True},
+                headers=role_headers,
+            ).status_code
+            == 403
+        )
+        assert client.put(f"/ordenes/{ot_id}/cerrar", json={"identidad_verificada": True}, headers=role_headers).status_code == 403
+        assert (
+            client.post(
+                f"/piedras/{piedra_id}/estado",
+                json={"estado": "Desbaste", "peso_ct": 3.0, "qr_token": piedra_qr},
+                headers=role_headers,
+            ).status_code
+            == 403
+        )
+        assert client.patch(f"/piedras/{piedra_id}/plan_corte", json={"plan_corte": "X"}, headers=role_headers).status_code == 403
+        assert (
+            client.post(
+                f"/piedras/{piedra_id}/split",
+                json={"peso_madre_post_corte_ct": 2.0, "recortes": [{"peso_ct": 1.0}], "notas": "Hack", "qr_token": piedra_qr},
+                headers=role_headers,
+            ).status_code
+            == 403
+        )
+
+    # 5. Serialización limpia (sin HTTP 500) y ocultamiento de registros_recortes para Cliente y Portador
+    for role_headers in (cliente_headers, portador_headers):
+        l_get = client.get(f"/lotes/{lote_id}", headers=role_headers)
+        assert l_get.status_code == 200
+        assert l_get.json()["registros_recortes"] is None
+
+        ot_get = client.get(f"/ordenes/{ot_id}", headers=role_headers)
+        assert ot_get.status_code == 200
+
+        ot_list = client.get("/ordenes/", headers=role_headers)
+        assert ot_list.status_code == 200
+
 

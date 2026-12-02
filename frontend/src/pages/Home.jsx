@@ -5,6 +5,8 @@ import { useAuthStore } from '../store/useAuthStore';
 export default function Home() {
   const navigate = useNavigate();
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const user = useAuthStore((state) => state.user);
+  const canManageDesk = isAdmin || ['Administrador', 'Operador'].includes(user?.rol);
   const [piedraIdInput, setPiedraIdInput] = useState('');
   const [loteIdInput, setLoteIdInput] = useState('');
   const [ordenIdInput, setOrdenIdInput] = useState('');
@@ -21,12 +23,14 @@ export default function Home() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3 pt-2">
-          <button
-            onClick={() => navigate('/recepcion')}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg transition cursor-pointer"
-          >
-            + Nueva OT / Recepción
-          </button>
+          {canManageDesk && (
+            <button
+              onClick={() => navigate('/recepcion')}
+              className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg transition cursor-pointer"
+            >
+              + Nueva OT / Recepción
+            </button>
+          )}
           <button
             onClick={() => navigate('/ordenes')}
             className="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white font-bold px-4 py-2 rounded-lg transition cursor-pointer"

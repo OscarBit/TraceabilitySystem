@@ -79,14 +79,21 @@ class Lote(Base):
     foto_url = Column(String(1024), nullable=True)
     motivo_discrepancia = Column(Text, nullable=True)
     fecha_entrega = Column(DateTime, nullable=True)
+    aprovechamiento_recortes = Column(Boolean, default=False, nullable=False)
+    piedras_recortes = Column(Integer, default=0, nullable=False)
 
     cliente = relationship("Persona", foreign_keys=[cliente_id])
     responsable = relationship("Persona", foreign_keys=[responsable_id])
     portador = relationship("Persona", foreign_keys=[portador_id])
-    piedras = relationship("Piedra", back_populates="lote")
+    piedras = relationship("Piedra", back_populates="lote", order_by="Piedra.id.asc()")
     orden_trabajo = relationship("OrdenTrabajo", back_populates="lotes", foreign_keys=[orden_trabajo_id])
     entregas = relationship("EntregaLote", back_populates="lote", order_by="EntregaLote.fecha_entrega.asc()")
     notas = relationship("NotaLote", back_populates="lote", order_by="NotaLote.fecha_creacion.asc()")
+    registros_recortes = relationship(
+        "RegistroRecorteLote",
+        back_populates="lote",
+        order_by="RegistroRecorteLote.fecha_registro.asc(), RegistroRecorteLote.id.asc()",
+    )
 
 
 class EntregaLote(Base):
@@ -176,11 +183,48 @@ class Piedra(Base):
 
     id = Column(String(50), primary_key=True, index=True)
     lote_id = Column(String(50), ForeignKey("lotes.id"), nullable=False)
+    piedra_padre_id = Column(String(50), ForeignKey("piedras.id"), nullable=True, index=True)
     estado_actual = Column(Enum(EstadoPiedra), default=EstadoPiedra.Ingreso)
     qr_token = Column(String(255), nullable=True)
 
     lote = relationship("Lote", back_populates="piedras")
-    historial = relationship("HistorialEstadoPiedra", back_populates="piedra", order_by="HistorialEstadoPiedra.fecha_actualizacion")
+    piedra_padre = relationship(
+        "Piedra",
+        remote_side=[id],
+        back_populates="recortes",
+        foreign_keys=[piedra_padre_id],
+    )
+    recortes = relationship(
+        "Piedra",
+        back_populates="piedra_padre",
+        foreign_keys=[piedra_padre_id],
+        order_by="Piedra.id.asc()",
+    )
+    historial = relationship(
+        "HistorialEstadoPiedra",
+        back_populates="piedra",
+        order_by="HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc()",
+    )
+
+
+class RegistroRecorteLote(Base):
+    __tablename__ = "registros_recorte_lote"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lote_id = Column(String(50), ForeignKey("lotes.id"), nullable=False, index=True)
+    piedra_madre_id = Column(String(50), ForeignKey("piedras.id"), nullable=True, index=True)
+    entrega_id = Column(Integer, ForeignKey("entregas_lote.id"), nullable=True, index=True)
+    autor_id = Column(Integer, ForeignKey("personas.id"), nullable=False)
+    cantidad_recortes = Column(Integer, default=0, nullable=False)
+    peso_recortes_ct = Column(Float, nullable=True)
+    nota = Column(Text, nullable=False)
+    foto_url = Column(String(1024), nullable=True)
+    fecha_registro = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    lote = relationship("Lote", back_populates="registros_recortes")
+    piedra_madre = relationship("Piedra", foreign_keys=[piedra_madre_id])
+    entrega = relationship("EntregaLote", foreign_keys=[entrega_id])
+    autor = relationship("Persona", foreign_keys=[autor_id])
 
 class Proceso(Base):
     __tablename__ = "procesos"

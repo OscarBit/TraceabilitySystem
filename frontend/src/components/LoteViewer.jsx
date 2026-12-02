@@ -16,6 +16,9 @@ export default function LoteViewer() {
   const { id: loteId } = useParams();
   const navigate = useNavigate();
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const user = useAuthStore((state) => state.user);
+  const canManageDesk = isAdmin || ['Administrador', 'Operador'].includes(user?.rol);
+  const canWorkshop = isAdmin || ['Administrador', 'Operador', 'Tallador'].includes(user?.rol);
 
   const [lote, setLote] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -24,14 +27,29 @@ export default function LoteViewer() {
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const [isAnulando, setIsAnulando] = useState(false);
 
+  // Modal Comercial: Registrar recorte en lote (EnProceso / Recibido)
+  const [showRecorteModal, setShowRecorteModal] = useState(false);
+  const [recorteCantidad, setRecorteCantidad] = useState('');
+  const [recortePesoCt, setRecortePesoCt] = useState('');
+  const [recorteNota, setRecorteNota] = useState('');
+  const [recorteFotoUrl, setRecorteFotoUrl] = useState('');
+  const [isUploadingRecorteFoto, setIsUploadingRecorteFoto] = useState(false);
+  const [isSavingRecorte, setIsSavingRecorte] = useState(false);
+
+  // Reimpresión QRs individuales (solo Admin)
+  const [piedrasQrList, setPiedrasQrList] = useState(null);
+
   useEffect(() => {
-    if (!showAnularModal) return;
+    if (!showAnularModal && !showRecorteModal) return;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setShowAnularModal(false);
+      if (e.key === 'Escape') {
+        setShowAnularModal(false);
+        setShowRecorteModal(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showAnularModal]);
+  }, [showAnularModal, showRecorteModal]);
 
   // Estado & Foto del Lote
   const [isUpdatingEstado, setIsUpdatingEstado] = useState(false);
@@ -55,6 +73,14 @@ export default function LoteViewer() {
   const [motivoDiscrepancia, setMotivoDiscrepancia] = useState('');
   const [selectedPiedraIds, setSelectedPiedraIds] = useState([]);
   const [isSavingEntrega, setIsSavingEntrega] = useState(false);
+
+  // Aprovechamiento de recortes dentro de Entrega (Comercial)
+  const [entregaAprovechamiento, setEntregaAprovechamiento] = useState(false);
+  const [entregaAprovCantidad, setEntregaAprovCantidad] = useState('');
+  const [entregaAprovPesoCt, setEntregaAprovPesoCt] = useState('');
+  const [entregaAprovNota, setEntregaAprovNota] = useState('');
+  const [entregaAprovFotoUrl, setEntregaAprovFotoUrl] = useState('');
+  const [isUploadingAprovFoto, setIsUploadingAprovFoto] = useState(false);
 
   // Acta "Recibido a Satisfacción"
   const [actaEntrega, setActaEntrega] = useState(null);
@@ -250,6 +276,87 @@ export default function LoteViewer() {
     );
   };
 
+  const handleRecorteFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingRecorteFoto(true);
+    try {
+      const url = await uploadWebpImage(file);
+      setRecorteFotoUrl(url);
+    } catch (err) {
+      console.error(err);
+      useToastStore.getState().addToast({ type: 'error', title: 'Error de conexión', message: err.message || 'Error al subir la fotografía' });
+    } finally {
+      setIsUploadingRecorteFoto(false);
+    }
+  };
+
+  const handleAprovFotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingAprovFoto(true);
+    try {
+      const url = await uploadWebpImage(file);
+      setEntregaAprovFotoUrl(url);
+    } catch (err) {
+      console.error(err);
+      useToastStore.getState().addToast({ type: 'error', title: 'Error de conexión', message: err.message || 'Error al subir la fotografía' });
+    } finally {
+      setIsUploadingAprovFoto(false);
+    }
+  };
+
+  const handleRegistrarRecorteLote = async (e) => {
+    e.preventDefault();
+    const addToast = useToastStore.getState().addToast;
+    if (!recorteNota.trim()) {
+      addToast({ type: 'warning', title: 'Nota requerida', message: 'La nota justificativa es obligatoria' });
+      return;
+    }
+    setIsSavingRecorte(true);
+    try {
+      const payload = {
+        nota: recorteNota.trim(),
+        foto_url: recorteFotoUrl || null,
+      };
+      if (recorteCantidad !== '') payload.cantidad_recortes = parseInt(recorteCantidad, 10);
+      if (recortePesoCt !== '') payload.peso_recortes_ct = parseFloat(recortePesoCt);
+
+      const res = await fetchAuth(`/lotes/${loteId}/recortes`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setShowRecorteModal(false);
+        setRecorteCantidad('');
+        setRecortePesoCt('');
+        setRecorteNota('');
+        setRecorteFotoUrl('');
+        await fetchLote();
+        addToast({ type: 'success', title: 'Recorte registrado', message: 'El aprovechamiento de recortes quedó registrado en el historial interno.' });
+      } else {
+        const err = await res.json();
+        addToast({ type: 'error', title: 'Error al registrar recorte', message: typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail) });
+      }
+    } catch (err) {
+      console.error(err);
+      addToast({ type: 'error', title: 'Error de conexión', message: 'Error de conexión al registrar recorte' });
+    } finally {
+      setIsSavingRecorte(false);
+    }
+  };
+
+  const handleLoadPiedrasQR = async () => {
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/piedras-qr`);
+      if (res.ok) {
+        setPiedrasQrList(await res.json());
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const handleRegistrarEntrega = async (e) => {
     e.preventDefault();
     const piedrasNum = parseInt(piedrasEntregadas, 10);
@@ -273,14 +380,28 @@ export default function LoteViewer() {
       return;
     }
 
+    const isFinaLote = lote?.calidad === 'Fina';
     const esEstimado = lote?.modo_conteo === 'Estimado';
+    const totalEsperado = isFinaLote
+      ? ((lote?.piedras && lote.piedras.length > 0) ? lote.piedras.length : (lote?.cantidad_piedras || 0))
+      : (lote?.cantidad_piedras || 0);
     const totalAcumuladoPiedras = (lote.piedras_entregadas || 0) + piedrasNum;
-    const requiereDiscrepancia = !esEstimado && cerrarLote && totalAcumuladoPiedras < lote.cantidad_piedras;
+    const requiereDiscrepancia = !esEstimado && cerrarLote && totalAcumuladoPiedras < totalEsperado;
     if (requiereDiscrepancia && !motivoDiscrepancia.trim()) {
       addToast({
         type: 'warning',
         title: 'Motivo requerido',
         message: 'Debes ingresar el motivo de discrepancia al cerrar el lote con menos piedras de las recibidas',
+      });
+      return;
+    }
+
+    const quiereRegistrarAprov = !isFinaLote && (entregaAprovechamiento || Boolean(entregaAprovFotoUrl) || Boolean(entregaAprovNota.trim()));
+    if (quiereRegistrarAprov && !entregaAprovNota.trim()) {
+      addToast({
+        type: 'warning',
+        title: 'Nota interna requerida',
+        message: 'Debes ingresar la nota interna de aprovechamiento al habilitar entregas extra por recortes',
       });
       return;
     }
@@ -297,6 +418,13 @@ export default function LoteViewer() {
         cerrar_lote: cerrarLote,
         motivo_discrepancia: requiereDiscrepancia ? motivoDiscrepancia.trim() : null,
       };
+      if (quiereRegistrarAprov) {
+        payload.aprovechamiento_recortes = true;
+        payload.nota_aprovechamiento = entregaAprovNota.trim();
+        payload.foto_aprovechamiento_url = entregaAprovFotoUrl || null;
+        if (entregaAprovCantidad !== '') payload.cantidad_recortes = parseInt(entregaAprovCantidad, 10);
+        if (entregaAprovPesoCt !== '') payload.peso_recortes_ct = parseFloat(entregaAprovPesoCt);
+      }
       if (lote.calidad === 'Fina' && selectedPiedraIds.length > 0) {
         payload.piedra_ids = selectedPiedraIds;
       }
@@ -314,6 +442,11 @@ export default function LoteViewer() {
         setCerrarLote(false);
         setMotivoDiscrepancia('');
         setSelectedPiedraIds([]);
+        setEntregaAprovechamiento(false);
+        setEntregaAprovCantidad('');
+        setEntregaAprovPesoCt('');
+        setEntregaAprovNota('');
+        setEntregaAprovFotoUrl('');
         await fetchLote();
       } else {
         const err = await res.json();
@@ -383,12 +516,17 @@ export default function LoteViewer() {
   }
 
   const estadoActual = lote?.estado_granel || 'Recibido';
+  const isFina = lote?.calidad === 'Fina';
   const esEstimado = lote?.modo_conteo === 'Estimado';
+  const esAprovechamiento = Boolean(lote?.aprovechamiento_recortes || entregaAprovechamiento);
   const esEditable = lote && lote.is_active !== 0 && estadoActual !== 'Entregado';
-  const piedrasRestantes = lote ? Math.max(0, (lote.cantidad_piedras || 0) - (lote.piedras_entregadas || 0)) : 0;
+  const totalPiedrasEsperadas = isFina
+    ? ((lote?.piedras && lote.piedras.length > 0) ? lote.piedras.length : (lote?.cantidad_piedras || 0))
+    : (lote?.cantidad_piedras || 0);
+  const piedrasRestantes = lote ? Math.max(0, totalPiedrasEsperadas - (lote.piedras_entregadas || 0)) : 0;
   const quilatesRestantes = lote ? Math.max(0, Number(((lote.peso_total_ct || 0) - (lote.quilates_entregados || 0)).toFixed(2))) : 0;
   const totalAcumuladoTrasEntrega = (lote?.piedras_entregadas || 0) + (parseInt(piedrasEntregadas || 0, 10) || 0);
-  const mostrarMotivoDiscrepancia = Boolean(!esEstimado && cerrarLote && lote && totalAcumuladoTrasEntrega < lote.cantidad_piedras);
+  const mostrarMotivoDiscrepancia = Boolean(!esEstimado && cerrarLote && lote && totalAcumuladoTrasEntrega < totalPiedrasEsperadas);
 
   const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
     ? import.meta.env.VITE_APP_URL
@@ -576,7 +714,9 @@ export default function LoteViewer() {
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Portador Autorizado</p>
                 <p className="text-sm font-bold text-amber-300">
-                  {lote.portador_nombre ? `${lote.portador_nombre} (CC: ${lote.portador_cedula || 'S/C'})` : `Cliente #${lote.cliente_id}`}
+                  {lote.portador_nombre
+                    ? `${lote.portador_nombre} (CC: ${lote.portador_cedula || 'S/C'})`
+                    : (lote.cliente_id != null ? `Cliente #${lote.cliente_id}` : 'Restringido')}
                 </p>
               </div>
               <div>
@@ -618,58 +758,140 @@ export default function LoteViewer() {
             {lote.calidad && lote.calidad !== 'Fina' ? (
               <div className="p-5 bg-blue-900/20 border border-blue-500/40 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-lg font-bold text-blue-300">Lote Comercial a Granel ({lote.calidad.replace('_', ' ')})</h3>
+                  <h3 className="text-lg font-bold text-blue-300 flex flex-wrap items-center gap-2">
+                    Lote Comercial a Granel ({lote.calidad.replace('_', ' ')})
+                    {lote.aprovechamiento_recortes && (
+                      <span className="px-2 py-0.5 rounded bg-purple-900/50 text-purple-200 border border-purple-500/40 text-xs font-semibold">
+                        Con aprovechamiento de recortes
+                      </span>
+                    )}
+                  </h3>
                   <p className="text-sm text-gray-300 mt-1">
                     Estado actual: <strong className="text-white">{estadoActual}</strong>. Registra notas de proceso y entregas parciales o totales directamente abajo.
                   </p>
                 </div>
+                {canWorkshop && esEditable && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRecorteModal(true)}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg shrink-0 cursor-pointer"
+                  >
+                    Registrar recorte en lote
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="overflow-x-auto border border-gray-700 rounded-xl">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-gray-800/80 text-gray-300 text-sm border-b border-gray-700">
-                      <th className="p-4 font-semibold">Código (ID)</th>
-                      <th className="p-4 font-semibold">Estado Actual</th>
-                      <th className="p-4 font-semibold">Peso (ct)</th>
-                      <th className="p-4 font-semibold">Tallador ID</th>
-                      <th className="p-4 font-semibold w-1/4">Forma de la Talla</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-700">
-                    {(lote.piedras || []).map((piedra) => (
-                      <tr key={piedra.id} className="hover:bg-gray-800/30 transition-colors">
-                        <td className="p-4">
-                          <button
-                            onClick={() => navigate(`/trazabilidad/${piedra.id}`)}
-                            className="text-blue-400 hover:text-blue-300 hover:underline font-mono cursor-pointer"
-                          >
-                            {piedra.id}
-                          </button>
-                        </td>
-                        <td className="p-4">
-                          <span className={`px-2 py-1 rounded text-xs font-semibold
-                            ${piedra.estado_actual === 'Ingreso' ? 'bg-gray-700 text-gray-300' :
-                              piedra.estado_actual === 'Desbaste' ? 'bg-yellow-900/50 text-yellow-500' :
-                              piedra.estado_actual === 'Tallado' ? 'bg-blue-900/50 text-blue-400' :
-                              'bg-emerald-900/50 text-emerald-400'}`}
-                          >
-                            {piedra.estado_actual}
-                          </span>
-                        </td>
-                        <td className="p-4 text-gray-300">{piedra.peso_ct !== null ? piedra.peso_ct : '-'}</td>
-                        <td className="p-4 text-gray-300">{piedra.tallador_id !== null ? piedra.tallador_id : '-'}</td>
-                        <td className="p-4 text-gray-300">
-                          {piedra.plan_corte ? (
-                            <span className="px-3 py-1 bg-gray-800 rounded-md border border-gray-700 text-sm">
-                              {piedra.plan_corte}
-                            </span>
-                          ) : '-'}
-                        </td>
+              <div className="space-y-3">
+                {isAdmin && (lote.piedras || []).length > 0 && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleLoadPiedrasQR}
+                      className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold rounded-lg cursor-pointer"
+                    >
+                      Ver / Imprimir QRs de Piedras ({lote.piedras.length})
+                    </button>
+                  </div>
+                )}
+                <div className="overflow-x-auto border border-gray-700 rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-gray-800/80 text-gray-300 text-sm border-b border-gray-700">
+                        <th className="p-4 font-semibold">Código (ID)</th>
+                        <th className="p-4 font-semibold">Estado Actual</th>
+                        <th className="p-4 font-semibold">Peso (ct)</th>
+                        <th className="p-4 font-semibold">Tallador ID</th>
+                        <th className="p-4 font-semibold w-1/4">Forma de la Talla</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-gray-700">
+                      {(lote.piedras || []).map((piedra) => (
+                        <tr key={piedra.id} className="hover:bg-gray-800/30 transition-colors">
+                          <td className="p-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                onClick={() => navigate(`/trazabilidad/${piedra.id}`)}
+                                className="text-blue-400 hover:text-blue-300 hover:underline font-mono cursor-pointer"
+                              >
+                                {piedra.id}
+                              </button>
+                              {piedra.piedra_padre_id && (
+                                <span className="px-2 py-0.5 bg-purple-900/50 text-purple-300 border border-purple-500/40 rounded text-[11px]">
+                                  Recorte de {piedra.piedra_padre_id}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-4">
+                            <span className={`px-2 py-1 rounded text-xs font-semibold
+                              ${piedra.estado_actual === 'Ingreso' ? 'bg-gray-700 text-gray-300' :
+                                piedra.estado_actual === 'Desbaste' ? 'bg-yellow-900/50 text-yellow-500' :
+                                piedra.estado_actual === 'Tallado' ? 'bg-blue-900/50 text-blue-400' :
+                                'bg-emerald-900/50 text-emerald-400'}`}
+                            >
+                              {piedra.estado_actual}
+                            </span>
+                          </td>
+                          <td className="p-4 text-gray-300">{piedra.peso_ct !== null ? piedra.peso_ct : '-'}</td>
+                          <td className="p-4 text-gray-300">{piedra.tallador_id !== null ? piedra.tallador_id : '-'}</td>
+                          <td className="p-4 text-gray-300">
+                            {piedra.plan_corte ? (
+                              <span className="px-3 py-1 bg-gray-800 rounded-md border border-gray-700 text-sm">
+                                {piedra.plan_corte}
+                              </span>
+                            ) : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Historial Interno de Aprovechamiento y Recortes (print:hidden, aislado del Acta) */}
+            {(lote.registros_recortes || []).length > 0 && (
+              <div
+                data-testid="historial-interno-recortes"
+                className="border border-purple-500/40 rounded-xl p-5 bg-purple-950/20 space-y-3 print:hidden"
+              >
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <h3 className="text-base font-bold text-purple-300">
+                    Historial Interno de Aprovechamiento y Recortes ({lote.registros_recortes.length})
+                  </h3>
+                  <span className="text-[11px] text-purple-200/80">
+                    Uso exclusivamente interno · Oculto del Acta del cliente
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {lote.registros_recortes.map((reg) => (
+                    <div key={reg.id} className="p-3 bg-gray-900/50 border border-purple-500/30 rounded-lg text-xs flex flex-wrap justify-between items-start gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-gray-300">
+                          <span className="font-bold text-white">{reg.autor_nombre || `Usuario #${reg.autor_id}`}</span>
+                          {reg.piedra_madre_id && (
+                            <span className="px-1.5 py-0.5 bg-purple-900/60 rounded font-mono text-purple-200">
+                              Madre: {reg.piedra_madre_id}
+                            </span>
+                          )}
+                          {reg.cantidad_recortes > 0 && (
+                            <span className="font-mono text-emerald-300">+{reg.cantidad_recortes} recorte(s)</span>
+                          )}
+                          {reg.peso_recortes_ct != null && (
+                            <span className="font-mono text-blue-300">{reg.peso_recortes_ct} ct</span>
+                          )}
+                        </div>
+                        <p className="text-gray-200 whitespace-pre-line">{reg.nota}</p>
+                        <p className="text-[11px] text-gray-400">
+                          {reg.fecha_registro ? new Date(reg.fecha_registro).toLocaleString('es-CO') : ''}
+                        </p>
+                      </div>
+                      {reg.foto_url && (
+                        <img src={reg.foto_url} alt="Evidencia interna de recorte" className="w-14 h-14 object-cover rounded border border-gray-600" />
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -773,19 +995,23 @@ export default function LoteViewer() {
                 </span>
               </div>
 
-              {esEditable && (
+              {esEditable && canManageDesk && (
                 <form onSubmit={handleRegistrarEntrega} className="p-4 bg-gray-800/40 border border-gray-700 rounded-xl space-y-4">
                   <h4 className="text-sm font-bold text-emerald-400">Registrar Entrega Parcial o Total</h4>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                       <label className="text-xs font-semibold text-gray-300">
-                        {esEstimado ? 'Piedras Entregadas (Conteo Estimado) *' : `Piedras Entregadas (Máx ${piedrasRestantes}) *`}
+                        {esEstimado
+                          ? 'Piedras Entregadas (Conteo Estimado) *'
+                          : esAprovechamiento && !isFina
+                            ? 'Piedras Entregadas (Con Aprovechamiento de Recortes) *'
+                            : `Piedras Entregadas (Máx ${piedrasRestantes}) *`}
                       </label>
                       <input
                         type="number"
                         min="0"
-                        max={esEstimado ? undefined : piedrasRestantes}
+                        max={(esEstimado || (esAprovechamiento && !isFina)) ? undefined : piedrasRestantes}
                         required
                         value={piedrasEntregadas}
                         onChange={(e) => setPiedrasEntregadas(e.target.value)}
@@ -848,6 +1074,8 @@ export default function LoteViewer() {
                                 onChange={() => togglePiedraSelection(p.id)}
                               />
                               <span className="font-mono">{p.id}</span>
+                              {p.peso_ct != null && <span className="text-gray-400">({p.peso_ct} ct)</span>}
+                              {p.piedra_padre_id && <span className="text-purple-300">(Recorte)</span>}
                             </label>
                           ))}
                       </div>
@@ -898,12 +1126,91 @@ export default function LoteViewer() {
                         className="w-4 h-4 accent-blue-500"
                       />
                       <span>
-                        {esEstimado
-                          ? 'Cerrar lote con esta entrega (cierre manual obligatorio en conteo estimado)'
+                        {(esEstimado || (esAprovechamiento && !isFina))
+                          ? 'Cerrar lote con esta entrega (cierre manual obligatorio)'
                           : 'Cerrar lote con esta entrega (marcar como Entregado)'}
                       </span>
                     </label>
+
+                    {!isFina && (
+                      <label className="flex items-center gap-2 text-sm text-purple-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={entregaAprovechamiento}
+                          onChange={(e) => setEntregaAprovechamiento(e.target.checked)}
+                          className="w-4 h-4 accent-purple-500"
+                        />
+                        <span>
+                          {lote?.aprovechamiento_recortes
+                            ? 'Registrar nueva nota / evidencia de aprovechamiento de recortes en esta entrega'
+                            : 'Aprovechamiento de recortes (habilitar entregas extra manteniendo tope en quilates)'}
+                        </span>
+                      </label>
+                    )}
                   </div>
+
+                  {!isFina && (entregaAprovechamiento || Boolean(entregaAprovFotoUrl) || Boolean(entregaAprovNota.trim())) && (
+                    <div className="p-3 bg-purple-950/30 border border-purple-500/40 rounded-lg space-y-3">
+                      <p className="text-xs font-bold text-purple-300">
+                        Evidencia de Aprovechamiento de Recortes (Solo control interno — No aparece en el Acta del cliente)
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="entrega-aprov-cantidad" className="text-xs text-gray-300 block mb-1">
+                            Cantidad de recortes (Opcional)
+                          </label>
+                          <input
+                            id="entrega-aprov-cantidad"
+                            type="number"
+                            min="1"
+                            value={entregaAprovCantidad}
+                            onChange={(e) => setEntregaAprovCantidad(e.target.value)}
+                            className="w-full p-2 bg-input border border-border rounded text-foreground text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="entrega-aprov-peso" className="text-xs text-gray-300 block mb-1">
+                            Peso de recortes en ct (Opcional)
+                          </label>
+                          <input
+                            id="entrega-aprov-peso"
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            value={entregaAprovPesoCt}
+                            onChange={(e) => setEntregaAprovPesoCt(e.target.value)}
+                            className="w-full p-2 bg-input border border-border rounded text-foreground text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="entrega-aprov-nota" className="text-xs font-semibold text-purple-200 block mb-1">
+                          Nota interna de aprovechamiento *
+                        </label>
+                        <textarea
+                          id="entrega-aprov-nota"
+                          rows="2"
+                          required
+                          placeholder="Justificación interna del aprovechamiento de recortes..."
+                          value={entregaAprovNota}
+                          onChange={(e) => setEntregaAprovNota(e.target.value)}
+                          className="w-full p-2 bg-input border border-purple-500/50 rounded text-foreground text-xs resize-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs text-gray-300 block mb-1">Fotografía interna de recortes (Opcional · WebP)</label>
+                        <div className="flex items-center gap-3">
+                          <label className={`px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingAprovFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                            {isUploadingAprovFoto ? 'Subiendo...' : (entregaAprovFotoUrl ? 'Cambiar Evidencia' : 'Subir Evidencia')}
+                            <input type="file" accept="image/*" className="hidden" onChange={handleAprovFotoUpload} disabled={isUploadingAprovFoto} />
+                          </label>
+                          {entregaAprovFotoUrl && (
+                            <img src={entregaAprovFotoUrl} alt="Evidencia aprovechamiento" className="w-12 h-12 object-cover rounded border border-purple-500/50" />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {mostrarMotivoDiscrepancia && (
                     <div>
@@ -923,7 +1230,7 @@ export default function LoteViewer() {
 
                   <button
                     type="submit"
-                    disabled={isSavingEntrega || isUploadingEntregaFoto}
+                    disabled={isSavingEntrega || isUploadingEntregaFoto || isUploadingAprovFoto}
                     className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-sm cursor-pointer"
                   >
                     {isSavingEntrega ? 'Registrando Entrega...' : 'Registrar Entrega'}
@@ -970,6 +1277,128 @@ export default function LoteViewer() {
               )}
             </div>
           </>
+        )}
+
+        {/* Modal: Registrar Recorte en Lote Comercial */}
+        {showRecorteModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+          >
+            <form onSubmit={handleRegistrarRecorteLote} className="bg-card border border-purple-500/50 p-6 rounded-2xl shadow-2xl max-w-md w-full space-y-4">
+              <h3 className="text-xl font-bold text-purple-300">Registrar Recorte en Lote ({loteId})</h3>
+              <p className="text-xs text-gray-400">
+                Habilita entregas extra por aprovechamiento manteniendo intacto el peso máximo del lote ({lote?.peso_total_ct} ct). Esta evidencia es interna y no se imprime en el Acta del cliente.
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="recorte-lote-cantidad" className="text-xs font-semibold text-gray-300 block mb-1">
+                    Cantidad de recortes (Opcional)
+                  </label>
+                  <input
+                    id="recorte-lote-cantidad"
+                    type="number"
+                    min="1"
+                    value={recorteCantidad}
+                    onChange={(e) => setRecorteCantidad(e.target.value)}
+                    className="w-full p-2 bg-input border border-border rounded text-foreground text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="recorte-lote-peso" className="text-xs font-semibold text-gray-300 block mb-1">
+                    Peso recortes ct (Opcional)
+                  </label>
+                  <input
+                    id="recorte-lote-peso"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={recortePesoCt}
+                    onChange={(e) => setRecortePesoCt(e.target.value)}
+                    className="w-full p-2 bg-input border border-border rounded text-foreground text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="recorte-lote-nota" className="text-xs font-semibold text-gray-300 block mb-1">
+                  Nota justificativa obligatoria *
+                </label>
+                <textarea
+                  id="recorte-lote-nota"
+                  rows="3"
+                  required
+                  value={recorteNota}
+                  onChange={(e) => setRecorteNota(e.target.value)}
+                  placeholder="Describe los recortes obtenidos en el lote..."
+                  className="w-full p-2 bg-input border border-border rounded text-foreground text-sm resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-300 block mb-1">Fotografía de evidencia (Opcional · WebP)</label>
+                <div className="flex items-center gap-3">
+                  <label className={`px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingRecorteFoto ? 'opacity-50 pointer-events-none' : ''}`}>
+                    {isUploadingRecorteFoto ? 'Subiendo...' : (recorteFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
+                    <input type="file" accept="image/*" className="hidden" onChange={handleRecorteFotoUpload} disabled={isUploadingRecorteFoto} />
+                  </label>
+                  {recorteFotoUrl && <img src={recorteFotoUrl} alt="Evidencia recorte" className="w-12 h-12 object-cover rounded border border-gray-600" />}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRecorteModal(false)}
+                  className="flex-1 py-2.5 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingRecorte || isUploadingRecorteFoto || !recorteNota.trim()}
+                  className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
+                >
+                  {isSavingRecorte ? 'Guardando...' : 'Guardar Recorte'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Modal Admin: QRs individuales de Piedras Fina (incluye recortes) */}
+        {piedrasQrList && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 overflow-y-auto print:static print:bg-white"
+          >
+            <div className="bg-card print:bg-white border border-border print:border-none p-6 rounded-2xl shadow-2xl max-w-4xl w-full space-y-4">
+              <div className="flex justify-between items-center print:hidden">
+                <h3 className="text-lg font-bold text-white">Códigos QR Individuales — {loteId}</h3>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => window.print()} className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded cursor-pointer">
+                    Imprimir QRs
+                  </button>
+                  <button type="button" onClick={() => setPiedrasQrList(null)} className="px-3 py-1.5 bg-gray-700 text-white text-xs font-bold rounded cursor-pointer">
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                {piedrasQrList.map((pq) => (
+                  <div key={pq.id} className="border border-gray-700 print:border-black p-3 rounded-lg flex flex-col items-center gap-2 bg-gray-900/40 print:bg-white">
+                    <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{pq.id}</span>
+                    <div className="p-2 bg-white rounded">
+                      <QRCodeSVG value={`${appBaseUrl}/trazabilidad/${pq.id}?token=${pq.qr_token}`} size={90} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Modal de Anulación */}

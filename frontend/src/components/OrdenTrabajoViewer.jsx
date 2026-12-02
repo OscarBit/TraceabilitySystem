@@ -16,6 +16,8 @@ export default function OrdenTrabajoViewer() {
   const { id: ordenId } = useParams();
   const navigate = useNavigate();
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const user = useAuthStore((state) => state.user);
+  const canManageDesk = isAdmin || ['Administrador', 'Operador'].includes(user?.rol);
 
   const [ot, setOt] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -309,7 +311,7 @@ export default function OrdenTrabajoViewer() {
               Ir a Trazabilidad ({ot.lote_id})
             </button>
           ) : null}
-          {ot.estado === 'Abierta' && (
+          {ot.estado === 'Abierta' && canManageDesk && (
             <button
               onClick={() => navigate(`/recepcion?orden_id=${ot.id}`)}
               className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-lg text-sm cursor-pointer"
@@ -379,6 +381,11 @@ export default function OrdenTrabajoViewer() {
                     <td className="p-2.5 font-mono">
                       {l.piedras_entregadas ?? 0} / {l.modo_conteo === 'Estimado' ? `~${l.cantidad_piedras}` : l.cantidad_piedras}
                       {l.modo_conteo === 'Estimado' && <span className="ml-1 text-xs text-emerald-400">(Est.)</span>}
+                      {l.aprovechamiento_recortes && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-900/50 text-purple-300 border border-purple-500/40 text-[10px] font-semibold">
+                          +Recortes
+                        </span>
+                      )}
                     </td>
                     <td className="p-2.5 font-mono">{l.quilates_entregados ?? 0} / {l.peso_total_ct} ct</td>
                     <td className="p-2.5">
@@ -652,8 +659,8 @@ export default function OrdenTrabajoViewer() {
         );
       })()}
 
-      {/* Formulario de Cierre / Entrega (si Abierta) */}
-      {ot.estado === 'Abierta' && (() => {
+      {/* Formulario de Cierre / Entrega (si Abierta y Admin/Operador) */}
+      {ot.estado === 'Abierta' && canManageDesk && (() => {
         const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
         const pendingLotes = activeLotes.filter((l) => l.estado_granel !== 'Entregado');
         const canCloseOt = activeLotes.length > 0 && pendingLotes.length === 0;

@@ -5,8 +5,9 @@ import { useAuthStore } from '../store/useAuthStore';
 
 export default function Navbar() {
   const navigate = useNavigate();
-  const { user, logout } = useAuthStore();
+  const { user, isAdmin, logout } = useAuthStore();
   const [menuOpen, setMenuOpen] = useState(false);
+  const canManageDesk = isAdmin || ['Administrador', 'Operador'].includes(user?.rol);
 
   const navigateAndClose = (path) => {
     setMenuOpen(false);
@@ -44,12 +45,14 @@ export default function Navbar() {
                 >
                   Órdenes
                 </button>
-                <button
-                  onClick={() => navigateAndClose('/recepcion')}
-                  className="text-sm text-gray-300 hover:text-white hover:bg-gray-800 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
-                >
-                  Nueva OT
-                </button>
+                {canManageDesk && (
+                  <button
+                    onClick={() => navigateAndClose('/recepcion')}
+                    className="text-sm text-gray-300 hover:text-white hover:bg-gray-800 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+                  >
+                    Nueva OT
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2 bg-gray-800/50 px-4 py-2 rounded-full border border-gray-700">
@@ -142,12 +145,14 @@ export default function Navbar() {
               >
                 Órdenes
               </button>
-              <button
-                onClick={() => navigateAndClose('/recepcion')}
-                className="text-left text-sm text-gray-200 hover:bg-gray-800 px-3 py-2 rounded-lg transition-all cursor-pointer"
-              >
-                Nueva OT
-              </button>
+              {canManageDesk && (
+                <button
+                  onClick={() => navigateAndClose('/recepcion')}
+                  className="text-left text-sm text-gray-200 hover:bg-gray-800 px-3 py-2 rounded-lg transition-all cursor-pointer"
+                >
+                  Nueva OT
+                </button>
+              )}
 
               {user.rol === 'Administrador' && (
                 <>

@@ -1,8 +1,22 @@
 import math
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import List, Optional
 from datetime import datetime
 from app.models import RolPersona, EstadoPiedra, CalidadLote, EstadoOrdenTrabajo, ModoConteoLote
+
+SAFE_FOTO_URL_RE = re.compile(r"^/uploads/[a-zA-Z0-9_-]+\.webp$")
+
+
+def validate_safe_foto_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if not SAFE_FOTO_URL_RE.fullmatch(cleaned):
+        raise ValueError("foto_url debe ser una ruta relativa segura con formato /uploads/<nombre>.webp")
+    return cleaned
 
 # Persona
 class PersonaBase(BaseModel):
@@ -71,6 +85,11 @@ class LoteCreate(BaseModel):
     foto_url: Optional[str] = None
     notas_recepcion: Optional[str] = None
 
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
     @model_validator(mode="after")
     def validate_modo_conteo(self) -> "LoteCreate":
         if self.modo_conteo == ModoConteoLote.Estimado:
@@ -99,6 +118,11 @@ class LoteEstadoUpdate(BaseModel):
     quilates_entregados: Optional[float] = Field(default=None, ge=0)
     piedras_entregadas: Optional[int] = Field(default=None, ge=0)
 
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
 class NotaLoteCreate(BaseModel):
     contenido: str = Field(..., min_length=1)
 
@@ -117,6 +141,42 @@ class NotaLoteResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class RegistroRecorteLoteResponse(BaseModel):
+    id: Optional[int] = None
+    lote_id: Optional[str] = None
+    piedra_madre_id: Optional[str] = None
+    entrega_id: Optional[int] = None
+    autor_id: Optional[int] = None
+    autor_nombre: Optional[str] = None
+    cantidad_recortes: Optional[int] = None
+    peso_recortes_ct: Optional[float] = None
+    nota: Optional[str] = None
+    foto_url: Optional[str] = None
+    fecha_registro: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LoteRecorteCreate(BaseModel):
+    cantidad_recortes: Optional[int] = Field(default=None, ge=1)
+    peso_recortes_ct: Optional[float] = Field(default=None, gt=0)
+    nota: str = Field(..., min_length=1)
+    foto_url: Optional[str] = None
+
+    @field_validator("nota")
+    @classmethod
+    def check_nota_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("La nota interna de aprovechamiento es obligatoria.")
+        return cleaned
+
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
+
 class EntregaLoteCreate(BaseModel):
     piedras_entregadas: int = Field(..., ge=0)
     quilates_entregados: float = Field(..., ge=0)
@@ -127,6 +187,16 @@ class EntregaLoteCreate(BaseModel):
     cerrar_lote: bool = False
     motivo_discrepancia: Optional[str] = None
     piedra_ids: Optional[List[str]] = None
+    aprovechamiento_recortes: Optional[bool] = None
+    cantidad_recortes: Optional[int] = Field(default=None, ge=1)
+    peso_recortes_ct: Optional[float] = Field(default=None, gt=0)
+    nota_aprovechamiento: Optional[str] = None
+    foto_aprovechamiento_url: Optional[str] = None
+
+    @field_validator("foto_url", "foto_aprovechamiento_url")
+    @classmethod
+    def check_fotos(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
 
 class EntregaLoteResponse(BaseModel):
     id: int
@@ -163,12 +233,30 @@ class LoteResponse(BaseModel):
 class PiedraListDetailResponse(BaseModel):
     id: str
     estado_actual: EstadoPiedra
+    piedra_padre_id: Optional[str] = None
     peso_ct: Optional[float] = None
     tallador_id: Optional[int] = None
     plan_corte: Optional[str] = None
     proceso_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PiedraDetailResponse(BaseModel):
+    id: Optional[str] = None
+    lote_id: Optional[str] = None
+    estado_actual: Optional[EstadoPiedra] = None
+    piedra_padre_id: Optional[str] = None
+    peso_ct: Optional[float] = None
+    tallador_id: Optional[int] = None
+    plan_corte: Optional[str] = None
+    proceso_id: Optional[int] = None
+    recortes: Optional[List[PiedraListDetailResponse]] = []
+    lote_estado: Optional[str] = None
+    lote_is_active: Optional[int] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 class LoteDetailResponse(BaseModel):
     id: str
@@ -197,9 +285,12 @@ class LoteDetailResponse(BaseModel):
     motivo_discrepancia: Optional[str] = None
     ultima_nota: Optional[str] = None
     fecha_entrega: Optional[datetime] = None
-    notas: List[NotaLoteResponse] = []
+    aprovechamiento_recortes: Optional[bool] = False
+    piedras_recortes: Optional[int] = 0
+    notas: Optional[List[NotaLoteResponse]] = []
     entregas: List[EntregaLoteResponse] = []
-    piedras: List[PiedraListDetailResponse]
+    piedras: Optional[List[PiedraListDetailResponse]] = []
+    registros_recortes: Optional[List[RegistroRecorteLoteResponse]] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -217,6 +308,59 @@ class PiedraEstadoUpdate(BaseModel):
     foto_url: Optional[str] = None
     notas: Optional[str] = None
     qr_token: Optional[str] = None
+
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
+
+class PiedraRecorteInput(BaseModel):
+    peso_ct: float = Field(..., gt=0)
+    longitud_mm: Optional[float] = Field(default=None, gt=0)
+    ancho_mm: Optional[float] = Field(default=None, gt=0)
+    profundo_mm: Optional[float] = Field(default=None, gt=0)
+    plan_corte: Optional[str] = None
+    proceso_id: Optional[int] = None
+    ubicacion_id: Optional[int] = None
+    tallador_id: Optional[int] = None
+    notas: Optional[str] = None
+
+
+class PiedraSplitRequest(BaseModel):
+    peso_madre_post_corte_ct: float = Field(..., gt=0)
+    longitud_mm: Optional[float] = Field(default=None, gt=0)
+    ancho_mm: Optional[float] = Field(default=None, gt=0)
+    profundo_mm: Optional[float] = Field(default=None, gt=0)
+    recortes: List[PiedraRecorteInput] = Field(..., min_length=1)
+    proceso_id: Optional[int] = None
+    ubicacion_id: Optional[int] = None
+    tallador_id: Optional[int] = None
+    notas: str = Field(..., min_length=1)
+    foto_url: Optional[str] = None
+    qr_token: Optional[str] = None
+
+    @field_validator("notas")
+    @classmethod
+    def check_notas_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("La nota justificativa es obligatoria al dividir una piedra.")
+        return cleaned
+
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
+
+class PiedraSplitResponse(BaseModel):
+    piedra_madre_id: str
+    peso_madre_pre_corte_ct: float
+    peso_madre_post_corte_ct: float
+    lote_id: str
+    recortes_generados: List[PiedraQRResponse]
+    registro_recorte: RegistroRecorteLoteResponse
 
 class PlanCorteUpdate(BaseModel):
     plan_corte: Optional[str] = None
@@ -341,6 +485,8 @@ class OrdenLoteSummary(BaseModel):
     motivo_discrepancia: Optional[str] = None
     ultima_nota: Optional[str] = None
     qr_token: Optional[str] = None
+    aprovechamiento_recortes: Optional[bool] = False
+    piedras_recortes: Optional[int] = 0
 
 class OrdenTrabajoResponse(BaseModel):
     id: str

@@ -255,4 +255,50 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
       expect(screen.queryByText(/Orden multilote/i)).not.toBeInTheDocument();
     });
   });
+
+  it('shows +Recortes badge and hides Cerrar OT form for Tallador', async () => {
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'tallador', rol: 'Tallador' },
+      isAdmin: false,
+    });
+
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: 'OT-2026-005',
+        estado: 'Abierta',
+        quilates_recibidos: 20,
+        piedras_recibidas: 4,
+        lotes: [
+          {
+            id: 'TRZ-2026-050',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_A',
+            cantidad_piedras: 4,
+            peso_total_ct: 20,
+            piedras_entregadas: 7,
+            quilates_entregados: 18,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            aprovechamiento_recortes: true,
+            piedras_recortes: 3,
+          },
+        ],
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/ordenes/OT-2026-005']}>
+        <Routes>
+          <Route path="/ordenes/:id" element={<OrdenTrabajoViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('+Recortes')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Cerrar Orden de Trabajo/i })).not.toBeInTheDocument();
+  });
 });

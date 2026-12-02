@@ -16,6 +16,7 @@ from app.models import (
     EstadoOrdenTrabajo,
     EntregaLote,
     NotaLote,
+    RegistroRecorteLote,
 )
 from app.schemas.base import (
     LoteCreate,
@@ -24,18 +25,32 @@ from app.schemas.base import (
     LoteDetailResponse,
     LoteAnular,
     LoteEstadoUpdate,
+    LoteRecorteCreate,
     NotaLoteCreate,
     NotaLoteUpdate,
     NotaLoteResponse,
     EntregaLoteCreate,
     EntregaLoteResponse,
+    PiedraQRResponse,
+    RegistroRecorteLoteResponse,
 )
 from app.utils.security import generate_qr_token
 from app.auth import get_current_user
 from app.utils.field_access import filter_fields_for_role
 from app.routers.ordenes import next_sequence_id, recalculate_orden_totals
+from app.routers.piedras import get_latest_historial, require_workshop_role, serialize_registro_recorte
 
 router = APIRouter(prefix="/lotes", tags=["lotes"])
+
+DESK_ROLES = (RolPersona.Administrador, RolPersona.Operador)
+
+
+def require_desk_role(current_user) -> None:
+    if current_user.rol not in DESK_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo Administradores u Operadores pueden realizar operaciones de recepción o entrega.",
+        )
 
 
 def _validate_portador(portador_id: int, db: Session) -> Persona:
@@ -84,15 +99,11 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
     piedras_detalles = []
     if include_piedras:
         for piedra in lote.piedras:
-            historial = (
-                db.query(HistorialEstadoPiedra)
-                .filter(HistorialEstadoPiedra.piedra_id == piedra.id)
-                .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc())
-                .first()
-            )
+            historial = get_latest_historial(db, piedra.id)
             piedras_detalles.append({
                 "id": piedra.id,
                 "estado_actual": piedra.estado_actual,
+                "piedra_padre_id": piedra.piedra_padre_id,
                 "peso_ct": historial.peso_ct if historial else None,
                 "tallador_id": historial.tallador_id if historial else None,
                 "plan_corte": historial.plan_corte if historial else None,
@@ -109,6 +120,12 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         db.query(EntregaLote)
         .filter(EntregaLote.lote_id == lote.id)
         .order_by(EntregaLote.fecha_entrega.asc(), EntregaLote.id.asc())
+        .all()
+    )
+    registros_recortes = (
+        db.query(RegistroRecorteLote)
+        .filter(RegistroRecorteLote.lote_id == lote.id)
+        .order_by(RegistroRecorteLote.fecha_registro.asc(), RegistroRecorteLote.id.asc())
         .all()
     )
     ultima_nota = notas[-1].contenido if notas else None
@@ -140,9 +157,12 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         "motivo_discrepancia": lote.motivo_discrepancia,
         "ultima_nota": ultima_nota,
         "fecha_entrega": lote.fecha_entrega,
+        "aprovechamiento_recortes": bool(lote.aprovechamiento_recortes),
+        "piedras_recortes": lote.piedras_recortes or 0,
         "notas": [_serialize_nota(n) for n in notas],
         "entregas": [_serialize_entrega(e) for e in entregas],
         "piedras": piedras_detalles,
+        "registros_recortes": [serialize_registro_recorte(r) for r in registros_recortes],
     }
 
 
@@ -155,6 +175,7 @@ def list_lotes(db: Session = Depends(get_db), current_user=Depends(get_current_u
 
 @router.post("/", response_model=LoteResponse)
 def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    require_desk_role(current_user)
     _validate_portador(lote_data.portador_id, db)
 
     if lote_data.valor_por_quilate is not None and current_user.rol != RolPersona.Administrador:
@@ -290,6 +311,17 @@ def update_lote_estado(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    require_workshop_role(current_user)
+    if current_user.rol == RolPersona.Tallador and (
+        data.valor_por_quilate is not None
+        or data.quilates_entregados is not None
+        or data.piedras_entregadas is not None
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="El rol Tallador solo puede actualizar estado_granel o foto_url del lote",
+        )
+
     lote = db.query(Lote).filter(Lote.id == id).first()
     if not lote:
         raise HTTPException(status_code=404, detail="Lote no encontrado")
@@ -317,7 +349,15 @@ def update_lote_estado(
         if lote.estado_granel != "EnProceso":
             raise HTTPException(status_code=400, detail="Solo se pueden editar entregas parciales en estado 'EnProceso'")
         if data.piedras_entregadas is not None:
-            if lote.modo_conteo != ModoConteoLote.Estimado and data.piedras_entregadas > lote.cantidad_piedras:
+            if lote.calidad == CalidadLote.Fina:
+                max_fina = len(lote.piedras) if lote.piedras else lote.cantidad_piedras
+                if data.piedras_entregadas > max_fina:
+                    raise HTTPException(status_code=400, detail="Las piedras entregadas no pueden superar el total de piedras del lote Fina")
+            elif (
+                lote.modo_conteo != ModoConteoLote.Estimado
+                and not lote.aprovechamiento_recortes
+                and data.piedras_entregadas > lote.cantidad_piedras
+            ):
                 raise HTTPException(status_code=400, detail="Las piedras entregadas no pueden superar el total del lote")
             lote.piedras_entregadas = data.piedras_entregadas
         if data.quilates_entregados is not None:
@@ -345,6 +385,7 @@ def create_nota_lote(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    require_workshop_role(current_user)
     lote = db.query(Lote).filter(Lote.id == id).first()
     if not lote:
         raise HTTPException(status_code=404, detail="Lote no encontrado")
@@ -375,6 +416,7 @@ def update_nota_lote(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    require_workshop_role(current_user)
     lote = db.query(Lote).filter(Lote.id == id).first()
     if not lote:
         raise HTTPException(status_code=404, detail="Lote no encontrado")
@@ -398,6 +440,74 @@ def update_nota_lote(
     return filter_fields_for_role("NotaLote", _serialize_nota(nota), current_user.rol)
 
 
+@router.get("/{id}/piedras-qr", response_model=List[PiedraQRResponse])
+def get_lote_piedras_qr(
+    id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    if current_user.rol != RolPersona.Administrador:
+        raise HTTPException(status_code=403, detail="Solo los administradores pueden reimprimir los QRs individuales del lote")
+
+    lote = db.query(Lote).filter(Lote.id == id).first()
+    if not lote:
+        raise HTTPException(status_code=404, detail="Lote no encontrado")
+
+    return [
+        {"id": p.id, "qr_token": p.qr_token}
+        for p in lote.piedras
+        if p.qr_token
+    ]
+
+
+@router.post("/{id}/recortes", response_model=RegistroRecorteLoteResponse)
+def create_recorte_lote(
+    id: str,
+    data: LoteRecorteCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+    lote = db.query(Lote).filter(Lote.id == id).first()
+    if not lote:
+        raise HTTPException(status_code=404, detail="Lote no encontrado")
+    if lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se pueden registrar recortes en un lote anulado")
+    if lote.estado_granel not in ("Recibido", "EnProceso"):
+        raise HTTPException(status_code=400, detail="Solo se pueden registrar recortes mientras el lote está en Recibido o EnProceso")
+    if lote.calidad == CalidadLote.Fina:
+        raise HTTPException(
+            status_code=422,
+            detail="Para lotes de calidad Fina, registre el recorte directamente sobre la piedra individual (/piedras/{id}/split)",
+        )
+    if data.peso_recortes_ct is not None and round(data.peso_recortes_ct, 4) > round(lote.peso_total_ct, 4):
+        raise HTTPException(
+            status_code=400,
+            detail=f"El peso de recortes ({data.peso_recortes_ct} ct) no puede superar el peso total del lote ({lote.peso_total_ct} ct)",
+        )
+
+    lote.aprovechamiento_recortes = True
+    if lote.estado_granel == "Recibido":
+        lote.estado_granel = "EnProceso"
+    if data.cantidad_recortes is not None:
+        lote.piedras_recortes = (lote.piedras_recortes or 0) + data.cantidad_recortes
+
+    reg = RegistroRecorteLote(
+        lote_id=lote.id,
+        piedra_madre_id=None,
+        entrega_id=None,
+        autor_id=current_user.id,
+        cantidad_recortes=data.cantidad_recortes or 0,
+        peso_recortes_ct=round(data.peso_recortes_ct, 4) if data.peso_recortes_ct is not None else None,
+        nota=data.nota,
+        foto_url=data.foto_url,
+    )
+    db.add(reg)
+    db.commit()
+    db.refresh(reg)
+    return filter_fields_for_role("RegistroRecorteLote", serialize_registro_recorte(reg), current_user.rol)
+
+
 @router.post("/{id}/entregas", response_model=EntregaLoteResponse)
 def create_entrega_lote(
     id: str,
@@ -405,6 +515,7 @@ def create_entrega_lote(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    require_desk_role(current_user)
     lote = db.query(Lote).filter(Lote.id == id).first()
     if not lote:
         raise HTTPException(status_code=404, detail="Lote no encontrado")
@@ -416,6 +527,13 @@ def create_entrega_lote(
         raise HTTPException(
             status_code=400,
             detail="Debe confirmar la verificación de la cédula física del portador",
+        )
+
+    is_fina = lote.calidad == CalidadLote.Fina
+    if is_fina and data.aprovechamiento_recortes is True:
+        raise HTTPException(
+            status_code=422,
+            detail="En lotes de calidad Fina los recortes deben registrarse directamente sobre la piedra (/piedras/{id}/split)",
         )
 
     target_portador_id = data.portador_id or lote.portador_id
@@ -433,40 +551,102 @@ def create_entrega_lote(
     new_piedras = (lote.piedras_entregadas or 0) + data.piedras_entregadas
     new_quilates = round((lote.quilates_entregados or 0.0) + data.quilates_entregados, 4)
 
-    if not es_estimado and new_piedras > lote.cantidad_piedras:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total del lote ({lote.cantidad_piedras})",
-        )
     if round(new_quilates, 4) > round(lote.peso_total_ct, 4):
         raise HTTPException(
             status_code=400,
             detail=f"Los quilates entregados acumulados ({new_quilates} ct) superan el peso del lote ({lote.peso_total_ct} ct)",
         )
 
-    if data.piedra_ids and lote.calidad == CalidadLote.Fina:
-        for pid in data.piedra_ids:
-            piedra = db.query(Piedra).filter(Piedra.id == pid, Piedra.lote_id == lote.id).first()
-            if not piedra:
-                raise HTTPException(status_code=404, detail=f"Piedra {pid} no encontrada en este lote")
-            if piedra.estado_actual != EstadoPiedra.Entregado:
-                last_hist = (
-                    db.query(HistorialEstadoPiedra)
-                    .filter(HistorialEstadoPiedra.piedra_id == piedra.id)
-                    .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc())
-                    .first()
+    piedras_a_entregar: list[Piedra] = []
+    total_esperado_fina = len(lote.piedras) if (is_fina and lote.piedras) else lote.cantidad_piedras
+    wants_recorte_log = (
+        not is_fina
+        and (
+            bool(data.aprovechamiento_recortes)
+            or bool(data.foto_aprovechamiento_url)
+            or bool(data.nota_aprovechamiento and data.nota_aprovechamiento.strip())
+        )
+    )
+
+    if is_fina:
+        if new_piedras > total_esperado_fina:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total de piedras registradas en el lote Fina ({total_esperado_fina})",
+            )
+        if data.piedra_ids is not None and len(data.piedra_ids) > 0:
+            if len(data.piedra_ids) != len(set(data.piedra_ids)):
+                raise HTTPException(status_code=422, detail="No se permiten códigos de piedra duplicados en piedra_ids")
+            if len(data.piedra_ids) != data.piedras_entregadas:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"La cantidad de piedra_ids ({len(data.piedra_ids)}) debe coincidir con piedras_entregadas ({data.piedras_entregadas})",
                 )
-                piedra.estado_actual = EstadoPiedra.Entregado
-                db.add(
-                    HistorialEstadoPiedra(
-                        piedra_id=piedra.id,
-                        estado_registrado=EstadoPiedra.Entregado,
-                        peso_ct=last_hist.peso_ct if last_hist else None,
-                        plan_corte=last_hist.plan_corte if last_hist else None,
-                        proceso_id=last_hist.proceso_id if last_hist else None,
-                        notas=data.notas.strip() if data.notas and data.notas.strip() else "Entregado en lote",
+            for pid in data.piedra_ids:
+                piedra = db.query(Piedra).filter(Piedra.id == pid, Piedra.lote_id == lote.id).first()
+                if not piedra:
+                    raise HTTPException(status_code=404, detail=f"Piedra {pid} no encontrada en este lote")
+                if piedra.estado_actual == EstadoPiedra.Entregado:
+                    raise HTTPException(status_code=400, detail=f"La piedra {pid} ya fue entregada")
+                piedras_a_entregar.append(piedra)
+
+        if new_piedras < total_esperado_fina and data.cerrar_lote:
+            if not data.motivo_discrepancia or not data.motivo_discrepancia.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="El motivo de discrepancia es obligatorio para cerrar el lote con menos piedras de las recibidas",
+                )
+    else:
+        if wants_recorte_log:
+            if not data.nota_aprovechamiento or not data.nota_aprovechamiento.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="La nota interna de aprovechamiento es obligatoria al registrar recortes en la entrega",
+                )
+            if data.peso_recortes_ct is not None:
+                if round(data.peso_recortes_ct, 4) > round(data.quilates_entregados, 4):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="El peso de los recortes no puede superar los quilates de esta entrega",
                     )
+                if round(data.peso_recortes_ct, 4) > round(lote.peso_total_ct, 4):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"El peso de los recortes ({data.peso_recortes_ct} ct) supera el peso del lote ({lote.peso_total_ct} ct)",
+                    )
+
+        es_aprovechamiento = bool(lote.aprovechamiento_recortes) or bool(data.aprovechamiento_recortes)
+        if not es_estimado and not es_aprovechamiento and new_piedras > lote.cantidad_piedras:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total del lote ({lote.cantidad_piedras})",
+            )
+        if not es_estimado and new_piedras < lote.cantidad_piedras and data.cerrar_lote:
+            if not data.motivo_discrepancia or not data.motivo_discrepancia.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="El motivo de discrepancia es obligatorio para cerrar el lote con menos piedras de las recibidas",
                 )
+
+    for piedra in piedras_a_entregar:
+        last_hist = get_latest_historial(db, piedra.id)
+        piedra.estado_actual = EstadoPiedra.Entregado
+        db.add(
+            HistorialEstadoPiedra(
+                piedra_id=piedra.id,
+                estado_registrado=EstadoPiedra.Entregado,
+                peso_ct=last_hist.peso_ct if last_hist else None,
+                longitud_mm=last_hist.longitud_mm if last_hist else None,
+                ancho_mm=last_hist.ancho_mm if last_hist else None,
+                profundo_mm=last_hist.profundo_mm if last_hist else None,
+                plan_corte=last_hist.plan_corte if last_hist else None,
+                proceso_id=last_hist.proceso_id if last_hist else None,
+                ubicacion_id=last_hist.ubicacion_id if last_hist else None,
+                tallador_id=last_hist.tallador_id if last_hist else None,
+                foto_url=last_hist.foto_url if last_hist else None,
+                notas=data.notas.strip() if data.notas and data.notas.strip() else "Entregado en lote",
+            )
+        )
 
     now = datetime.now(timezone.utc)
     entrega = EntregaLote(
@@ -493,27 +673,52 @@ def create_entrega_lote(
             )
         )
 
+    if wants_recorte_log:
+        lote.aprovechamiento_recortes = True
+        if data.cantidad_recortes is not None:
+            lote.piedras_recortes = (lote.piedras_recortes or 0) + data.cantidad_recortes
+        db.add(
+            RegistroRecorteLote(
+                lote_id=lote.id,
+                piedra_madre_id=None,
+                entrega_id=entrega.id,
+                autor_id=current_user.id,
+                cantidad_recortes=data.cantidad_recortes or 0,
+                peso_recortes_ct=round(data.peso_recortes_ct, 4) if data.peso_recortes_ct is not None else None,
+                nota=data.nota_aprovechamiento.strip(),
+                foto_url=data.foto_aprovechamiento_url,
+            )
+        )
+
     if data.foto_url:
         lote.foto_url = data.foto_url
 
     lote.piedras_entregadas = new_piedras
     lote.quilates_entregados = new_quilates
 
-    if not es_estimado and new_piedras == lote.cantidad_piedras:
-        lote.estado_granel = "Entregado"
-        lote.fecha_entrega = now
-    elif data.cerrar_lote:
-        if not es_estimado and (not data.motivo_discrepancia or not data.motivo_discrepancia.strip()):
-            raise HTTPException(
-                status_code=422,
-                detail="El motivo de discrepancia es obligatorio para cerrar el lote con menos piedras de las recibidas",
-            )
-        if data.motivo_discrepancia and data.motivo_discrepancia.strip():
-            lote.motivo_discrepancia = data.motivo_discrepancia.strip()
-        lote.estado_granel = "Entregado"
-        lote.fecha_entrega = now
+    if is_fina:
+        if new_piedras == total_esperado_fina:
+            lote.estado_granel = "Entregado"
+            lote.fecha_entrega = now
+        elif data.cerrar_lote:
+            if data.motivo_discrepancia and data.motivo_discrepancia.strip():
+                lote.motivo_discrepancia = data.motivo_discrepancia.strip()
+            lote.estado_granel = "Entregado"
+            lote.fecha_entrega = now
+        else:
+            lote.estado_granel = "EnProceso"
     else:
-        lote.estado_granel = "EnProceso"
+        es_aprovechamiento_actual = bool(lote.aprovechamiento_recortes)
+        if not es_estimado and not es_aprovechamiento_actual and new_piedras == lote.cantidad_piedras:
+            lote.estado_granel = "Entregado"
+            lote.fecha_entrega = now
+        elif data.cerrar_lote:
+            if data.motivo_discrepancia and data.motivo_discrepancia.strip():
+                lote.motivo_discrepancia = data.motivo_discrepancia.strip()
+            lote.estado_granel = "Entregado"
+            lote.fecha_entrega = now
+        else:
+            lote.estado_granel = "EnProceso"
 
     if lote.valor_por_quilate is not None:
         lote.total_facturar = round(lote.quilates_entregados * lote.valor_por_quilate, 2)

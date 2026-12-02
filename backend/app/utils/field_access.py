@@ -23,6 +23,10 @@ DEFAULT_NESTED_ENTITIES: Dict[str, Dict[str, str]] = {
         "piedras_generadas": "Piedra",
         "notas": "NotaLote",
         "entregas": "EntregaLote",
+        "registros_recortes": "RegistroRecorteLote",
+    },
+    "Piedra": {
+        "recortes": "Piedra",
     },
 }
 

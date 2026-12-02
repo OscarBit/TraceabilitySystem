@@ -24,12 +24,12 @@ from app.database import engine
 
 run_non_destructive_migrations(engine)
 from app.auth import get_current_user
+from app.models import RolPersona
 from fastapi.staticfiles import StaticFiles
 from fastapi import UploadFile, File
 import uuid
-import shutil
 import os
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 import io
 
 # Mount uploads directory
@@ -45,33 +45,42 @@ app.include_router(dashboard.router, dependencies=[Depends(get_current_user)])
 app.include_router(ubicaciones.router, dependencies=[Depends(get_current_user)])
 app.include_router(ordenes.router, dependencies=[Depends(get_current_user)])
 
-@app.post("/upload/image", dependencies=[Depends(get_current_user)])
-async def upload_image(file: UploadFile = File(...)):
-    if not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File must be an image")
-    
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+@app.post("/upload/image")
+async def upload_image(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_user),
+):
+    if current_user.rol not in (RolPersona.Administrador, RolPersona.Operador, RolPersona.Tallador):
+        raise HTTPException(status_code=403, detail="No tienes permisos para subir imágenes")
+
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="El archivo debe ser una imagen válida")
+
+    contents = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="La imagen supera el límite máximo permitido de 10 MB")
+
     unique_filename = f"{uuid.uuid4()}.webp"
     file_path = f"uploads/{unique_filename}"
-    
-    contents = await file.read()
-    
+
     try:
-        img = Image.open(io.BytesIO(contents))
-        
-        if img.width > 1024:
-            ratio = 1024.0 / img.width
-            new_height = int(img.height * ratio)
-            img = img.resize((1024, new_height), Image.Resampling.LANCZOS)
-            
-        if img.mode in ("RGBA", "P"):
-            img = img.convert("RGB")
-            
-        img.save(file_path, "WEBP", quality=80)
-    except Exception as e:
-        print(f"Image processing error: {e}")
-        raise HTTPException(status_code=500, detail="Error processing image")
-        
-    # Devuelve la URL relativa
+        with Image.open(io.BytesIO(contents)) as img:
+            img.load()
+            if img.width > 1024:
+                ratio = 1024.0 / img.width
+                new_height = int(img.height * ratio)
+                img = img.resize((1024, new_height), Image.Resampling.LANCZOS)
+
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+
+            img.save(file_path, "WEBP", quality=80)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise HTTPException(status_code=400, detail="El archivo de imagen está corrupto o no es compatible")
+
     return {"url": f"/uploads/{unique_filename}"}
 
 @app.get("/")

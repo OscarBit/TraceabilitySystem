@@ -44,6 +44,15 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN modo_conteo VARCHAR(20) NOT NULL DEFAULT 'Especifico'"))
             if "peso_piedra_muestra_ct" not in lote_cols:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN peso_piedra_muestra_ct FLOAT"))
+            if "aprovechamiento_recortes" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN aprovechamiento_recortes BOOLEAN NOT NULL DEFAULT 0"))
+            if "piedras_recortes" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN piedras_recortes INTEGER NOT NULL DEFAULT 0"))
+
+        if "piedras" in inspector.get_table_names():
+            piedra_cols = {col["name"] for col in inspector.get_columns("piedras")}
+            if "piedra_padre_id" not in piedra_cols:
+                conn.execute(text("ALTER TABLE piedras ADD COLUMN piedra_padre_id VARCHAR(50)"))
 
         if "ordenes_trabajo" in inspector.get_table_names():
             ot_cols = {col["name"] for col in inspector.get_columns("ordenes_trabajo")}

@@ -214,4 +214,88 @@ describe('LoteViewer component (CR-2026-001)', () => {
       );
     });
   });
+
+  it('registers commercial recorte in process, enables extra delivery, and keeps internal recorte notes/photos hidden from printed Acta', async () => {
+    const loteConRecortes = {
+      ...baseLote,
+      aprovechamiento_recortes: true,
+      piedras_recortes: 3,
+      registros_recortes: [
+        {
+          id: 5,
+          lote_id: 'TRZ-2026-010',
+          autor_nombre: 'Tallador Uno',
+          cantidad_recortes: 3,
+          peso_recortes_ct: 4.5,
+          nota: 'SECRETO INTERNO: 3 recortes por fractura interna',
+          foto_url: '/uploads/evidencia_recorte_interna.webp',
+          fecha_registro: '2026-12-01T15:00:00Z',
+        },
+      ],
+    };
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url === '/lotes/TRZ-2026-010' && !opts) {
+        return { ok: true, json: async () => loteConRecortes };
+      }
+      if (url === '/lotes/TRZ-2026-010/recortes' && opts?.method === 'POST') {
+        return { ok: true, json: async () => ({ id: 6, nota: 'Nuevo recorte' }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-010']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    // 1. Historial interno visible en pantalla pero marcado print:hidden
+    const internalSection = await screen.findByTestId('historial-interno-recortes');
+    expect(internalSection).toHaveClass('print:hidden');
+    expect(internalSection).toHaveTextContent('SECRETO INTERNO: 3 recortes por fractura interna');
+
+    // 2. Modal "Registrar recorte en lote"
+    fireEvent.click(screen.getByRole('button', { name: /Registrar recorte en lote/i }));
+    const notaRecorte = await screen.findByLabelText(/Nota justificativa obligatoria/i);
+    fireEvent.change(notaRecorte, { target: { value: 'Nuevo recorte comercial en proceso' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Recorte/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/lotes/TRZ-2026-010/recortes',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+
+    // 3. Acta "Recibido a Satisfacción" NUNCA muestra nota interna ni foto de aprovechamiento
+    fireEvent.click(screen.getByRole('button', { name: /Imprimir Acta/i }));
+    const acta = await screen.findByTestId('acta-recibido-satisfaccion');
+    expect(acta).not.toHaveTextContent('SECRETO INTERNO');
+    expect(acta.innerHTML).not.toContain('evidencia_recorte_interna.webp');
+  });
+
+  it('hides delivery form for Tallador while keeping process notes and recorte button accessible', async () => {
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'tallador', rol: 'Tallador' },
+      isAdmin: false,
+    });
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({ ok: true, json: async () => baseLote });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-010']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('TRZ-2026-010')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Registrar recorte en lote/i })).toBeInTheDocument();
+    expect(screen.queryByText('Registrar Entrega Parcial o Total')).not.toBeInTheDocument();
+  });
 });

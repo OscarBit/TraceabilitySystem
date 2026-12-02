@@ -198,7 +198,7 @@ entities:
       estado_granel:
         Administrador: rw
         Operador: r
-        Tallador: r
+        Tallador: rw
         Cliente: r
         Portador: r
       responsable_id:
@@ -276,7 +276,7 @@ entities:
       foto_url:
         Administrador: rw
         Operador: rw
-        Tallador: r
+        Tallador: rw
         Cliente: r
         Portador: r
       motivo_discrepancia:
@@ -316,6 +316,24 @@ entities:
         Cliente: r
         Portador: none
       piedras_generadas:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      aprovechamiento_recortes:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: r
+      piedras_recortes:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: r
+      registros_recortes:
         Administrador: r
         Operador: r
         Tallador: r
@@ -555,6 +573,7 @@ entities:
     schemas:
       - app.schemas.base.PiedraQRResponse
       - app.schemas.base.PiedraListDetailResponse
+      - app.schemas.base.PiedraDetailResponse
     fields:
       id:
         Administrador: rw
@@ -563,6 +582,12 @@ entities:
         Cliente: r
         Portador: none
       lote_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      piedra_padre_id:
         Administrador: rw
         Operador: r
         Tallador: r
@@ -602,6 +627,24 @@ entities:
         Administrador: rw
         Operador: rw
         Tallador: rw
+        Cliente: r
+        Portador: none
+      recortes:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      lote_estado:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      lote_is_active:
+        Administrador: r
+        Operador: r
+        Tallador: r
         Cliente: r
         Portador: none
 
@@ -757,7 +800,7 @@ entities:
       foto_url:
         Administrador: rw
         Operador: rw
-        Tallador: r
+        Tallador: rw
         Cliente: r
         Portador: r
       notas:
@@ -817,7 +860,7 @@ entities:
       contenido:
         Administrador: rw
         Operador: rw
-        Tallador: r
+        Tallador: rw
         Cliente: r
         Portador: none
       fecha_creacion:
@@ -829,6 +872,78 @@ entities:
       fecha_actualizacion:
         Administrador: rw
         Operador: rw
-        Tallador: r
+        Tallador: rw
         Cliente: r
+        Portador: none
+
+  RegistroRecorteLote:
+    model: app.models.RegistroRecorteLote
+    schemas:
+      - app.schemas.base.RegistroRecorteLoteResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      lote_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      piedra_madre_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      entrega_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      autor_id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      autor_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
+      cantidad_recortes:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: none
+        Portador: none
+      peso_recortes_ct:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: none
+        Portador: none
+      nota:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: none
+        Portador: none
+      foto_url:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: none
+        Portador: none
+      fecha_registro:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: none
         Portador: none
