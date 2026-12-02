@@ -13,6 +13,12 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-013 — `RucomInput` con prefijo fijo y `CurrencyInput` con preformateo en vivo (Dec 2026)**:
+  - Added `RucomInput.jsx` across `Recepcion.jsx`, `OrdenTrabajoViewer.jsx`, and `AdminPanel.jsx` with a non-editable `RUCOM-` prefix before the numeric input, accepting only digits and emitting `RUCOM-<digits>` (or empty when cleared).
+  - Updated `currency.js` (`formatCOPLive`) and `CurrencyInput.jsx` to format numbers live while typing (`$10,000`, preserving explicit decimals and caret position) and append `.00 COP` automatically on blur when decimals are omitted.
+- **CR-2026-012 — Totales Entregados Parciales y Valor por Quilate Consolidado en OT (`RN-07`, `RN-08`, Dec 2026)**:
+  - `recalculate_orden_totals` and `_serialize_orden` in `backend/app/routers/ordenes.py` now compute live `quilates_entregados` and `piedras_entregadas` from active lots while an OT is still `Abierta` (partial deliveries / open multi-lot OTs).
+  - `OrdenTrabajoViewer.jsx` (`computeOrdenSummary`) displays live delivered totals in `Resumen de Material` and calculates order-wide `Valor por quilate` (`total_facturar / quilates_entregados`) in `Liquidación Contable` and CSV export, flagging `(aprox.)` with an explicit note whenever the result is not exact or delivered lots lack a rate.
 - **CR-2026-011 / ADR-009 — Aprovechamiento de Recortes (Splitting en Fina) y Entregas Extra en Lotes Fina y Comercial (`RN-14`, Dec 2026)**:
   - Added `Piedra.piedra_padre_id`, `Lote.aprovechamiento_recortes`, `Lote.piedras_recortes`, and `RegistroRecorteLote` (with idempotent SQLite migrations in `migrations.py` and RBAC entries in `entity_field_access.yaml` hiding internal recorte evidence from `Cliente`/`Portador`).
   - `POST /piedras/{id}/split` preserves mother stone ID with reduced post-cut weight and spawns newborn `Piedra` recortes (`{madre}R1`, `R2`, or recursive `...R1R1` without hyphen before `R`) with own HMAC-SHA256 `qr_token`, enforcing strict weight conservation (`post_corte + recortes <= pre_corte`) and mandatory internal note + optional WebP photo.

@@ -6,11 +6,102 @@ import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import CurrencyInput from './CurrencyInput';
+import RucomInput from './RucomInput';
 import { formatCOP } from '../utils/currency';
 import { useToastStore } from '../store/useToastStore';
 
 const toIntOrNull = (v) => (v === '' || v == null ? null : parseInt(v, 10));
 const toFloatOrNull = (v) => (v === '' || v == null ? null : parseFloat(v));
+
+const computeOrdenSummary = (ot) => {
+  const activeLotes = (ot?.lotes || []).filter((l) => l.is_active !== 0);
+  const isSingleLot = activeLotes.length === 1;
+  const hasEstimatedLot = activeLotes.some((l) => l.modo_conteo === 'Estimado');
+
+  const derivedQuilatesEntregados = Number(
+    activeLotes.reduce((acc, l) => acc + (Number(l.quilates_entregados) || 0), 0).toFixed(4)
+  );
+  const derivedPiedrasEntregadas = activeLotes.reduce(
+    (acc, l) => acc + (Number(l.piedras_entregadas) || 0),
+    0
+  );
+  const hasLotDeliveries = activeLotes.some(
+    (l) =>
+      (Number(l.quilates_entregados) || 0) > 0 ||
+      (Number(l.piedras_entregadas) || 0) > 0 ||
+      l.estado_granel === 'Entregado'
+  );
+
+  const quilatesEntregados =
+    ot?.quilates_entregados != null
+      ? Number(ot.quilates_entregados)
+      : hasLotDeliveries
+        ? derivedQuilatesEntregados
+        : ot?.estado === 'Entregada'
+          ? 0
+          : null;
+
+  const piedrasEntregadas =
+    ot?.piedras_entregadas != null
+      ? Number(ot.piedras_entregadas)
+      : hasLotDeliveries
+        ? derivedPiedrasEntregadas
+        : ot?.estado === 'Entregada'
+          ? 0
+          : null;
+
+  const totalCalculado = activeLotes.reduce((acc, l) => acc + (Number(l.total_facturar) || 0), 0);
+  const totalFacturar = ot?.total_facturar != null ? Number(ot.total_facturar) : totalCalculado;
+
+  const singleLotValorCt = isSingleLot
+    ? (activeLotes[0].valor_por_quilate ?? ot?.valor_por_quilate ?? null)
+    : null;
+
+  const hasAnyLotPrice = activeLotes.some((l) => l.valor_por_quilate != null);
+  const hasUnpricedDeliveredLots = activeLotes.some(
+    (l) => (Number(l.quilates_entregados) || 0) > 0 && l.valor_por_quilate == null
+  );
+
+  let valorPorQuilateOrden = null;
+  let esValorPorQuilateAproximado = false;
+
+  if (isSingleLot && singleLotValorCt != null) {
+    valorPorQuilateOrden = Number(singleLotValorCt);
+    esValorPorQuilateAproximado = false;
+  } else if (
+    quilatesEntregados != null &&
+    quilatesEntregados > 0 &&
+    (hasAnyLotPrice || ot?.total_facturar != null || ot?.valor_por_quilate != null)
+  ) {
+    const rawValorCt = totalFacturar / quilatesEntregados;
+    valorPorQuilateOrden = Number(rawValorCt.toFixed(2));
+    const reconstructedTotal = valorPorQuilateOrden * quilatesEntregados;
+    const isExactDivision = Math.abs(reconstructedTotal - totalFacturar) <= 0.005;
+    esValorPorQuilateAproximado = !isExactDivision || hasUnpricedDeliveredLots;
+  } else if (activeLotes.length > 1) {
+    const pricedRates = activeLotes
+      .map((l) => l.valor_por_quilate)
+      .filter((v) => v != null);
+    if (pricedRates.length === activeLotes.length && new Set(pricedRates).size === 1) {
+      valorPorQuilateOrden = Number(pricedRates[0]);
+      esValorPorQuilateAproximado = false;
+    }
+  } else if (activeLotes.length === 0 && ot?.valor_por_quilate != null) {
+    valorPorQuilateOrden = Number(ot.valor_por_quilate);
+    esValorPorQuilateAproximado = false;
+  }
+
+  return {
+    activeLotes,
+    isSingleLot,
+    hasEstimatedLot,
+    quilatesEntregados,
+    piedrasEntregadas,
+    totalFacturar,
+    valorPorQuilateOrden,
+    esValorPorQuilateAproximado,
+  };
+};
 
 export default function OrdenTrabajoViewer() {
   const { id: ordenId } = useParams();
@@ -212,9 +303,14 @@ export default function OrdenTrabajoViewer() {
 
   const handleExportCSV = () => {
     if (!ot) return;
-    const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
-    const isSingleLot = activeLotes.length === 1;
-    const singleLotValorCt = isSingleLot ? (activeLotes[0].valor_por_quilate ?? ot.valor_por_quilate ?? '') : '';
+    const {
+      activeLotes,
+      quilatesEntregados,
+      piedrasEntregadas,
+      totalFacturar,
+      valorPorQuilateOrden,
+      esValorPorQuilateAproximado,
+    } = computeOrdenSummary(ot);
 
     const rows = [
       ['Campo', 'Valor'],
@@ -230,8 +326,8 @@ export default function OrdenTrabajoViewer() {
       ['Responsable Entrega (CC)', `${ot.responsable_entrega_nombre || ''} - ${ot.responsable_entrega_cedula || ''}`],
       ['Total en quilates recibidos', ot.quilates_recibidos],
       ['Total en piedras recibidos', ot.piedras_recibidas],
-      ['Total en quilates entregados', ot.quilates_entregados ?? ''],
-      ['Total en piedras entregados', ot.piedras_entregadas ?? ''],
+      ['Total en quilates entregados', quilatesEntregados ?? ''],
+      ['Total en piedras entregados', piedrasEntregadas ?? ''],
       ['Total piedras con Aceite/Resina no endurecida', ot.piedras_aceite_resina_no_endurecida ?? ''],
       ['Total quilates con Aceite/Resina no endurecida', ot.quilates_aceite_resina_no_endurecida ?? ''],
       ['Total piedras con Resina endurecida', ot.piedras_resina_endurecida ?? ''],
@@ -240,8 +336,15 @@ export default function OrdenTrabajoViewer() {
       ['Total quilates Sin Especificar', ot.quilates_sin_especificar ?? ''],
       ['Total piedras Sin Tratamiento', ot.piedras_sin_tratamiento ?? ''],
       ['Total quilates Sin Tratamiento', ot.quilates_sin_tratamiento ?? ''],
-      ...(isSingleLot ? [['Valor por quilate', singleLotValorCt]] : []),
-      ['Total a facturar', ot.total_facturar ?? ''],
+      ...(valorPorQuilateOrden != null
+        ? [
+            [
+              esValorPorQuilateAproximado ? 'Valor por quilate (aprox.)' : 'Valor por quilate',
+              valorPorQuilateOrden,
+            ],
+          ]
+        : []),
+      ['Total a facturar', totalFacturar ?? ot.total_facturar ?? ''],
       ['Fecha recepción', ot.fecha_recepcion ? new Date(ot.fecha_recepcion).toLocaleDateString('es-CO') : ''],
       ['Fecha entrega', ot.fecha_entrega ? new Date(ot.fecha_entrega).toLocaleDateString('es-CO') : ''],
       ['Fecha facturación', ot.fecha_facturacion ? new Date(ot.fecha_facturacion).toLocaleDateString('es-CO') : ''],
@@ -449,12 +552,16 @@ export default function OrdenTrabajoViewer() {
 
       {/* Reporte Contable ("Detalles Facturación") */}
       {(() => {
-        const activeLotes = (ot.lotes || []).filter((l) => l.is_active !== 0);
-        const isSingleLot = activeLotes.length === 1;
-        const singleLotValorCt = isSingleLot ? (activeLotes[0].valor_por_quilate ?? ot.valor_por_quilate) : null;
-        const hasEstimatedLot = activeLotes.some((l) => l.modo_conteo === 'Estimado');
-        const totalCalculado = activeLotes.reduce((acc, l) => acc + (Number(l.total_facturar) || 0), 0);
-        const totalMostrar = ot.total_facturar != null ? ot.total_facturar : totalCalculado;
+        const {
+          activeLotes,
+          isSingleLot,
+          hasEstimatedLot,
+          quilatesEntregados: quilatesEntregadosMostrar,
+          piedrasEntregadas: piedrasEntregadasMostrar,
+          totalFacturar: totalMostrar,
+          valorPorQuilateOrden,
+          esValorPorQuilateAproximado,
+        } = computeOrdenSummary(ot);
 
         return (
           <div
@@ -525,8 +632,8 @@ export default function OrdenTrabajoViewer() {
                       <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Tipo de piedra / Calidad</td><td className="p-2 text-right">{ot.tipo_piedra || 'Esmeralda'} ({(ot.calidad || 'Fina').replace('_', ' ')})</td></tr>
                       <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Total en quilates recibidos</td><td className="p-2 text-right font-mono">{ot.quilates_recibidos}</td></tr>
                       <tr><td className="p-2 font-semibold text-gray-300 print:text-black">Total en piedras recibidos</td><td className="p-2 text-right font-mono">{hasEstimatedLot ? `~${ot.piedras_recibidas}` : ot.piedras_recibidas}</td></tr>
-                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en quilates entregados</td><td className="p-2 text-right font-mono font-bold">{ot.quilates_entregados ?? '-'}</td></tr>
-                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en piedras entregados</td><td className="p-2 text-right font-mono font-bold">{ot.piedras_entregadas ?? '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en quilates entregados</td><td className="p-2 text-right font-mono font-bold">{quilatesEntregadosMostrar ?? '-'}</td></tr>
+                      <tr><td className="p-2 font-semibold text-emerald-400 print:text-black">Total en piedras entregados</td><td className="p-2 text-right font-mono font-bold">{piedrasEntregadasMostrar ?? '-'}</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -543,10 +650,16 @@ export default function OrdenTrabajoViewer() {
                             <td className="p-2 font-semibold text-gray-300 print:text-black">Lotes facturados</td>
                             <td className="p-2 text-right font-mono">{activeLotes.length}</td>
                           </tr>
-                          {isSingleLot && (
+                          {valorPorQuilateOrden != null && (
                             <tr>
-                              <td className="p-2 font-semibold text-gray-300 print:text-black">Valor por quilate</td>
-                              <td className="p-2 text-right font-mono">{formatCOP(singleLotValorCt)}</td>
+                              <td className="p-2 font-semibold text-gray-300 print:text-black">
+                                Valor por quilate{esValorPorQuilateAproximado ? ' (aprox.)' : ''}
+                              </td>
+                              <td className="p-2 text-right font-mono">
+                                {esValorPorQuilateAproximado
+                                  ? `~${formatCOP(valorPorQuilateOrden)}`
+                                  : formatCOP(valorPorQuilateOrden)}
+                              </td>
                             </tr>
                           )}
                           <tr className="bg-emerald-950/20 print:bg-gray-100">
@@ -556,9 +669,11 @@ export default function OrdenTrabajoViewer() {
                         </tbody>
                       </table>
                     </div>
-                    {!isSingleLot && activeLotes.length > 1 && (
+                    {(esValorPorQuilateAproximado || (!isSingleLot && activeLotes.length > 1)) && (
                       <p className="px-3 py-2 text-[11px] text-gray-400 print:text-gray-700 border-t border-gray-700/60 print:border-gray-300">
-                        Orden multilote: las tarifas individuales por quilate se detallan al final del documento.
+                        {esValorPorQuilateAproximado
+                          ? 'Nota: Valor por quilate aproximado (calculado a partir del total a facturar entre los quilates entregados; no es exacto). Las tarifas individuales por lote se detallan al final del documento.'
+                          : 'Orden multilote: las tarifas individuales por quilate se detallan al final del documento.'}
                       </p>
                     )}
                   </div>
@@ -694,8 +809,14 @@ export default function OrdenTrabajoViewer() {
                 <span className="text-base font-bold font-mono text-emerald-400">{derivedPiedras}</span>
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-300">RUCOM (Opcional)</label>
-                <input type="text" value={form.rucom} onChange={(e) => handleField('rucom', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded text-foreground" />
+                <label htmlFor="ot-cierre-rucom" className="text-xs font-semibold text-gray-300">RUCOM (Opcional)</label>
+                <RucomInput
+                  id="ot-cierre-rucom"
+                  value={form.rucom}
+                  onChange={(val) => handleField('rucom', val)}
+                  className="mt-1"
+                  inputClassName="p-2 bg-input text-foreground"
+                />
               </div>
               <div>
                 {isAdmin ? (
@@ -795,7 +916,16 @@ export default function OrdenTrabajoViewer() {
         <div className="border border-gray-700 rounded-xl p-4 bg-gray-900/30 space-y-3 print:hidden">
           <h4 className="text-sm font-bold text-gray-200">Actualizar Datos Contables / Facturación (Administrador)</h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div><label>RUCOM</label><input type="text" value={form.rucom} onChange={(e) => handleField('rucom', e.target.value)} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+            <div>
+              <label htmlFor="ot-contable-rucom">RUCOM</label>
+              <RucomInput
+                id="ot-contable-rucom"
+                value={form.rucom}
+                onChange={(val) => handleField('rucom', val)}
+                className="mt-1"
+                inputClassName="p-2 bg-input text-foreground"
+              />
+            </div>
             <div>
               <label htmlFor="ot-contable-valor-ct">Valor por Quilate (COP)</label>
               <CurrencyInput

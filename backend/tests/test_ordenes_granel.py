@@ -536,3 +536,115 @@ def test_rn11_rn12_partial_deliveries_notes_discrepancy_and_ot_billing(client, a
     assert ot_data["piedras_entregadas"] == 10
     assert ot_data["quilates_entregados"] == 20.0
     assert ot_data["total_facturar"] == 1250000.0
+
+
+def test_ot_partial_deliveries_expose_delivered_totals_while_abierta(client, test_db, auth_headers_admin, auth_headers_operador):
+    from app.models import OrdenTrabajo
+
+    portador_id = _get_or_create_portador(client, auth_headers_admin)
+    ot_res = client.post("/ordenes/", json={"cliente_id": 1}, headers=auth_headers_admin)
+    assert ot_res.status_code == 200
+    ot_id = ot_res.json()["id"]
+
+    l1 = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 4,
+            "peso_total_ct": 60.0,
+            "calidad": "Comercial_A",
+            "valor_por_quilate": 100000.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert l1.status_code == 200
+    l1_id = l1.json()["id"]
+
+    l2 = client.post(
+        "/lotes/",
+        json={
+            "orden_trabajo_id": ot_id,
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 2,
+            "peso_total_ct": 43.15,
+            "calidad": "Comercial_C",
+            "valor_por_quilate": 40000.0,
+        },
+        headers=auth_headers_admin,
+    )
+    assert l2.status_code == 200
+    l2_id = l2.json()["id"]
+
+    # Sin entregas aún: sigue Abierta y sin totales entregados
+    ot_empty = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_empty["quilates_entregados"] is None
+    assert ot_empty["piedras_entregadas"] is None
+
+    # Entrega parcial en Lote 1 (3 piedras, 16.72 ct)
+    e1 = client.post(
+        f"/lotes/{l1_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 3,
+            "quilates_entregados": 16.72,
+        },
+        headers=auth_headers_operador,
+    )
+    assert e1.status_code == 200
+
+    ot_partial_1 = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_partial_1["estado"] == "Abierta"
+    assert ot_partial_1["quilates_entregados"] == 16.72
+    assert ot_partial_1["piedras_entregadas"] == 3
+    assert ot_partial_1["total_facturar"] == 1672000.0
+
+    # Entrega parcial en Lote 2 (1 piedra, 11.22 ct) -> suma 27.94 ct, 4 piedras
+    e2 = client.post(
+        f"/lotes/{l2_id}/entregas",
+        json={
+            "portador_id": portador_id,
+            "identidad_verificada": True,
+            "piedras_entregadas": 1,
+            "quilates_entregados": 11.22,
+        },
+        headers=auth_headers_operador,
+    )
+    assert e2.status_code == 200
+
+    ot_partial_2 = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_partial_2["quilates_entregados"] == 27.94
+    assert ot_partial_2["piedras_entregadas"] == 4
+    assert ot_partial_2["total_facturar"] == 2120800.0
+
+    # Verificar que GET /ordenes/ también expone los totales parciales
+    list_res = client.get("/ordenes/", headers=auth_headers_admin).json()
+    listed = next(o for o in list_res if o["id"] == ot_id)
+    assert listed["quilates_entregados"] == 27.94
+    assert listed["piedras_entregadas"] == 4
+
+    # Simular OT preexistente en DB con columnas None (como OT-2026-002 antes del cambio)
+    db = test_db()
+    ot_row = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == ot_id).first()
+    ot_row.quilates_entregados = None
+    ot_row.piedras_entregadas = None
+    db.commit()
+    db.close()
+
+    ot_fallback = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_fallback["quilates_entregados"] == 27.94
+    assert ot_fallback["piedras_entregadas"] == 4
+
+    # Anular Lote 2 recalcula entregados y facturación solo con Lote 1
+    anular_2 = client.post(f"/lotes/{l2_id}/anular", json={"nota": "Anulado en prueba"}, headers=auth_headers_admin)
+    assert anular_2.status_code == 200
+    ot_after_anular = client.get(f"/ordenes/{ot_id}", headers=auth_headers_admin).json()
+    assert ot_after_anular["quilates_entregados"] == 16.72
+    assert ot_after_anular["piedras_entregadas"] == 3
+    assert ot_after_anular["total_facturar"] == 1672000.0
+

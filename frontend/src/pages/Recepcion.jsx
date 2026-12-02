@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import DynamicActorSelect from '../components/DynamicActorSelect';
 import CurrencyInput from '../components/CurrencyInput';
+import RucomInput from '../components/RucomInput';
 import { formatCOP } from '../utils/currency';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
@@ -357,8 +358,14 @@ export default function Recepcion() {
           />
 
           <div>
-            <label className="text-sm font-semibold text-gray-300">RUCOM (Opcional · Propio de esta OT)</label>
-            <input type="text" placeholder="Ej: RUCOM-987654321" value={rucom} onChange={(e) => setRucom(e.target.value)} className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500" />
+            <label htmlFor="recepcion-rucom" className="text-sm font-semibold text-gray-300">RUCOM (Opcional · Propio de esta OT)</label>
+            <RucomInput
+              id="recepcion-rucom"
+              value={rucom}
+              onChange={setRucom}
+              className="mt-1"
+              inputClassName="p-2.5 bg-input text-foreground"
+            />
           </div>
 
           <div>

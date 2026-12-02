@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import CurrencyInput from './CurrencyInput';
+import RucomInput from './RucomInput';
 import { formatCOP } from '../utils/currency';
 import { useToastStore } from '../store/useToastStore';
 
@@ -324,7 +325,16 @@ export default function AdminPanel() {
             {editingItem.type === 'orden' && (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className="text-xs text-gray-400">RUCOM</label><input type="text" value={editingItem.data.rucom || ''} onChange={(e) => setEditingItem({ ...editingItem, data: { ...editingItem.data, rucom: e.target.value } })} className="w-full mt-1 p-2 bg-input border border-border rounded" /></div>
+                  <div>
+                    <label htmlFor="admin-orden-rucom" className="text-xs text-gray-400">RUCOM</label>
+                    <RucomInput
+                      id="admin-orden-rucom"
+                      value={editingItem.data.rucom || ''}
+                      onChange={(val) => setEditingItem({ ...editingItem, data: { ...editingItem.data, rucom: val } })}
+                      className="mt-1"
+                      inputClassName="p-2 bg-input text-foreground"
+                    />
+                  </div>
                   <div>
                     <label htmlFor="admin-orden-valor-ct" className="text-xs text-gray-400">Valor por Quilate (COP)</label>
                     <CurrencyInput

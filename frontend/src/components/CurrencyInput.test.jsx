@@ -1,29 +1,49 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CurrencyInput from './CurrencyInput';
 
 describe('CurrencyInput component', () => {
-  it('renders formatted value when blurred and raw numeric value when focused', () => {
-    render(
-      <CurrencyInput
-        id="precio"
-        aria-label="Precio COP"
-        value="60000"
-        onChange={() => {}}
-      />
-    );
+  it('formats live with $ and commas while focused and appends .00 COP on blur if unspecified', () => {
+    function Controlled() {
+      const [val, setVal] = useState('10000');
+      return <CurrencyInput id="precio" aria-label="Precio COP" value={val} onChange={setVal} />;
+    }
+    render(<Controlled />);
 
     const input = screen.getByLabelText('Precio COP');
     expect(input).toHaveAttribute('type', 'text');
     expect(input).toHaveAttribute('inputMode', 'decimal');
     expect(input).toHaveAttribute('placeholder', 'Ej: $60,000.00 COP');
-    expect(input).toHaveValue('$60,000.00 COP');
+    expect(input).toHaveValue('$10,000.00 COP');
 
     fireEvent.focus(input);
-    expect(input).toHaveValue('60000');
+    expect(input).toHaveValue('$10,000');
+
+    fireEvent.change(input, { target: { value: '25000' } });
+    expect(input).toHaveValue('$25,000');
 
     fireEvent.blur(input);
-    expect(input).toHaveValue('$60,000.00 COP');
+    expect(input).toHaveValue('$25,000.00 COP');
+  });
+
+  it('preserves user-specified decimals live and formats cleanly on blur', () => {
+    function Controlled() {
+      const [val, setVal] = useState('');
+      return <CurrencyInput id="precio-dec" aria-label="Precio Dec" value={val} onChange={setVal} />;
+    }
+    render(<Controlled />);
+
+    const input = screen.getByLabelText('Precio Dec');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '10000.' } });
+    expect(input).toHaveValue('$10,000.');
+
+    fireEvent.change(input, { target: { value: '$10,000.5' } });
+    expect(input).toHaveValue('$10,000.5');
+
+    fireEvent.blur(input);
+    expect(input).toHaveValue('$10,000.50 COP');
   });
 
   it('emits clean numeric string immediately onChange without waiting for blur', () => {

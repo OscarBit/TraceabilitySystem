@@ -98,9 +98,10 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
       expect(screen.getByText('Lote 2')).toBeInTheDocument();
       expect(screen.getByText(/Códigos QR de Lotes/i)).toBeInTheDocument();
       expect(screen.getByTestId('qr-lotes-section')).toHaveClass('print:hidden');
-      expect(screen.queryByText('Valor por quilate')).not.toBeInTheDocument();
+      expect(screen.getByText('Valor por quilate')).toBeInTheDocument();
       expect(screen.getByText(/Orden multilote/i)).toBeInTheDocument();
       expect(screen.getAllByText('$60,000.00 COP').length).toBeGreaterThan(0);
+      expect(screen.queryByText(/aproximado/i)).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Reimprimir QRs/i }));
@@ -300,5 +301,174 @@ describe('OrdenTrabajoViewer component (CR-2026-001)', () => {
       expect(screen.getByText('+Recortes')).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: /Cerrar Orden de Trabajo/i })).not.toBeInTheDocument();
+  });
+
+  it('calculates partial delivered totals and approximate order carat value with note for multi-lot OT-2026-002', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: 'OT-2026-002',
+        lote_id: 'TRZ-2026-003',
+        estado: 'Abierta',
+        quilates_recibidos: 103.15,
+        piedras_recibidas: 6,
+        quilates_entregados: null,
+        piedras_entregadas: null,
+        valor_por_quilate: null,
+        total_facturar: 2120800,
+        tipo_piedra: 'Esmeralda',
+        calidad: 'Comercial_A',
+        cliente_nombre: 'Cliente Prueba',
+        lotes: [
+          {
+            id: 'TRZ-2026-003',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_A',
+            cantidad_piedras: 4,
+            peso_total_ct: 60,
+            piedras_entregadas: 5,
+            quilates_entregados: 16.72,
+            estado_granel: 'EnProceso',
+            is_active: 1,
+            valor_por_quilate: 100000,
+            total_facturar: 1672000,
+          },
+          {
+            id: 'TRZ-2026-004',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_C',
+            cantidad_piedras: 2,
+            peso_total_ct: 43.15,
+            piedras_entregadas: 2,
+            quilates_entregados: 11.22,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: 40000,
+            total_facturar: 448800,
+          },
+        ],
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/ordenes/OT-2026-002']}>
+        <Routes>
+          <Route path="/ordenes/:id" element={<OrdenTrabajoViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const doc = await screen.findByTestId('documento-contable');
+    expect(doc).toHaveTextContent('Total en quilates entregados');
+    expect(doc).toHaveTextContent('27.94');
+    expect(doc).toHaveTextContent('Total en piedras entregados');
+    expect(doc).toHaveTextContent('7');
+    expect(doc).toHaveTextContent('$75,905.51 COP');
+    expect(doc).toHaveTextContent(/aproximado/i);
+  });
+
+  it('marks order carat value as approximate when a delivered lot has no valor_por_quilate yet, and exact when division has zero remainder', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'OT-2026-010',
+        estado: 'Abierta',
+        quilates_recibidos: 30,
+        piedras_recibidas: 6,
+        total_facturar: 1400000,
+        lotes: [
+          {
+            id: 'TRZ-2026-010',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_A',
+            cantidad_piedras: 3,
+            peso_total_ct: 15,
+            piedras_entregadas: 3,
+            quilates_entregados: 10,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: 100000,
+            total_facturar: 1000000,
+          },
+          {
+            id: 'TRZ-2026-011',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_C',
+            cantidad_piedras: 3,
+            peso_total_ct: 15,
+            piedras_entregadas: 3,
+            quilates_entregados: 10,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: 40000,
+            total_facturar: 400000,
+          },
+        ],
+      }),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/ordenes/OT-2026-010']}>
+        <Routes>
+          <Route path="/ordenes/:id" element={<OrdenTrabajoViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const exactDoc = await screen.findByTestId('documento-contable');
+    expect(exactDoc).toHaveTextContent('$70,000.00 COP');
+    expect(exactDoc).not.toHaveTextContent(/aproximado/i);
+    unmount();
+
+    vi.spyOn(api, 'fetchAuth').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'OT-2026-011',
+        estado: 'Abierta',
+        quilates_recibidos: 30,
+        piedras_recibidas: 6,
+        total_facturar: 1000000,
+        lotes: [
+          {
+            id: 'TRZ-2026-012',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_A',
+            cantidad_piedras: 3,
+            peso_total_ct: 15,
+            piedras_entregadas: 3,
+            quilates_entregados: 10,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: 100000,
+            total_facturar: 1000000,
+          },
+          {
+            id: 'TRZ-2026-013',
+            tipo_piedra: 'Esmeralda',
+            calidad: 'Comercial_C',
+            cantidad_piedras: 3,
+            peso_total_ct: 15,
+            piedras_entregadas: 3,
+            quilates_entregados: 10,
+            estado_granel: 'Entregado',
+            is_active: 1,
+            valor_por_quilate: null,
+            total_facturar: null,
+          },
+        ],
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/ordenes/OT-2026-011']}>
+        <Routes>
+          <Route path="/ordenes/:id" element={<OrdenTrabajoViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const approxDoc = await screen.findByTestId('documento-contable');
+    expect(approxDoc).toHaveTextContent('$50,000.00 COP');
+    expect(approxDoc).toHaveTextContent(/aproximado/i);
   });
 });

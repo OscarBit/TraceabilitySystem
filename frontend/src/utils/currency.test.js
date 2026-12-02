@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatCOP, parseCOPInput } from './currency';
+import { formatCOP, formatCOPLive, parseCOPInput } from './currency';
 
 describe('currency utilities', () => {
   describe('formatCOP', () => {
@@ -29,6 +29,20 @@ describe('currency utilities', () => {
       expect(parseCOPInput('abc')).toBe('');
       expect(parseCOPInput('')).toBe('');
       expect(parseCOPInput(null)).toBe('');
+    });
+  });
+
+  describe('formatCOPLive', () => {
+    it('formats live typing with $ and thousands separators without forcing .00 decimals', () => {
+      expect(formatCOPLive('')).toBe('');
+      expect(formatCOPLive(null)).toBe('');
+      expect(formatCOPLive('10000')).toBe('$10,000');
+      expect(formatCOPLive('1000000')).toBe('$1,000,000');
+      expect(formatCOPLive('10000.')).toBe('$10,000.');
+      expect(formatCOPLive('10000.5')).toBe('$10,000.5');
+      expect(formatCOPLive('10000.50')).toBe('$10,000.50');
+      expect(formatCOPLive('0')).toBe('$0');
+      expect(formatCOPLive('.5')).toBe('$0.5');
     });
   });
 });

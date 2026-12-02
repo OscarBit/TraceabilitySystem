@@ -42,12 +42,43 @@ def next_sequence_id(db: Session, model, prefix: str) -> str:
     return f"{prefix}-{year}-{max_seq + 1:03d}"
 
 
+def _compute_delivered_totals_from_lotes(
+    activos: list[Lote],
+    ot: OrdenTrabajo,
+) -> tuple[Optional[float], Optional[int]]:
+    if not activos:
+        return ot.quilates_entregados, ot.piedras_entregadas
+
+    sum_quilates = round(sum(l.quilates_entregados or 0.0 for l in activos), 4)
+    sum_piedras = sum(l.piedras_entregadas or 0 for l in activos)
+    has_deliveries = (
+        sum_quilates > 0
+        or sum_piedras > 0
+        or any(l.estado_granel == "Entregado" for l in activos)
+    )
+    if has_deliveries:
+        return sum_quilates, sum_piedras
+    if ot.estado == EstadoOrdenTrabajo.Entregada:
+        return (
+            ot.quilates_entregados if ot.quilates_entregados is not None else 0.0,
+            ot.piedras_entregadas if ot.piedras_entregadas is not None else 0,
+        )
+    return None, None
+
+
 def recalculate_orden_totals(ot: OrdenTrabajo, db: Session) -> None:
     activos = db.query(Lote).filter(Lote.orden_trabajo_id == ot.id, Lote.is_active == 1).all()
     ot.quilates_recibidos = round(sum(l.peso_total_ct or 0.0 for l in activos), 4)
     ot.piedras_recibidas = sum(l.cantidad_piedras or 0 for l in activos)
+    quilates_ent, piedras_ent = _compute_delivered_totals_from_lotes(activos, ot)
+    ot.quilates_entregados = quilates_ent
+    ot.piedras_entregadas = piedras_ent
     if any(l.total_facturar is not None for l in activos):
         ot.total_facturar = round(sum(l.total_facturar or 0.0 for l in activos), 2)
+    elif ot.estado == EstadoOrdenTrabajo.Entregada and ot.valor_por_quilate is not None and ot.quilates_entregados is not None:
+        ot.total_facturar = round(ot.quilates_entregados * ot.valor_por_quilate, 2)
+    else:
+        ot.total_facturar = None
 
 
 def _get_ultima_nota_lote(lote_id: str, db: Session) -> Optional[str]:
@@ -72,6 +103,7 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
 
     tipos = sorted({l.tipo_piedra for l in activos}) if activos else []
     calidades = [l.calidad for l in activos] if activos else []
+    quilates_entregados, piedras_entregadas = _compute_delivered_totals_from_lotes(activos, ot)
 
     return {
         "id": ot.id,
@@ -110,8 +142,8 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
         "responsable_entrega_id": ot.responsable_entrega_id,
         "quilates_recibidos": ot.quilates_recibidos,
         "piedras_recibidas": ot.piedras_recibidas,
-        "quilates_entregados": ot.quilates_entregados,
-        "piedras_entregadas": ot.piedras_entregadas,
+        "quilates_entregados": quilates_entregados,
+        "piedras_entregadas": piedras_entregadas,
         "piedras_aceite_resina_no_endurecida": ot.piedras_aceite_resina_no_endurecida,
         "quilates_aceite_resina_no_endurecida": ot.quilates_aceite_resina_no_endurecida,
         "piedras_resina_endurecida": ot.piedras_resina_endurecida,

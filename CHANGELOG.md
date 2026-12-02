@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-013 — Prefijo Fijo `RUCOM-` y Formato Monetario en Vivo)
+- **`RucomInput.jsx`**: Nuevo componente reutilizable con prefijo visual fijo `RUCOM-` antes del campo (integrado en `Recepcion.jsx`, `OrdenTrabajoViewer.jsx` y `AdminPanel.jsx`), restringiendo la captura al número y normalizando valores pegados a `RUCOM-<dígitos>`.
+- **`CurrencyInput.jsx` y `currency.js` (`formatCOPLive`)**: Preformateo en vivo mientras el usuario escribe (`10000` → `$10,000` preservando decimales explícitos como `$10,000.5` y posición del cursor), agregando automáticamente `.00 COP` al perder el foco (`$10,000.00 COP`) si no se especificaron decimales.
+
+### Added / Changed (CR-2026-012 — Totales Entregados Parciales y Valor por Quilate de la OT)
+- **Totales Entregados en Tiempo Real (`ordenes.py`, `OrdenTrabajoViewer.jsx`)**:
+  - `recalculate_orden_totals` y `_serialize_orden` ahora consolidan `quilates_entregados` y `piedras_entregadas` desde los lotes activos mientras la OT está `Abierta` (entregas parciales o lotes entregados pendientes de cierre de OT), además de mantener respaldo en frontend para vistas de resumen y listado.
+- **Valor por Quilate de Toda la Orden (`OrdenTrabajoViewer.jsx`, `RN-08`)**:
+  - La sección `Liquidación Contable` y la exportación CSV muestran ahora el `Valor por quilate` consolidado de toda la orden (calculado como `total_facturar / quilates_entregados` cuando hay entregas valorizadas), agregando etiqueta `(aprox.)` y nota explícita de aproximación cuando el cálculo no es exacto o existen lotes entregados sin tarifa asignada.
+
 ### Added / Changed (CR-2026-011 / ADR-009 — Aprovechamiento de Recortes, Splitting en Fina y Entregas Extra)
 - **Splitting de Piedras `Fina` (`RN-14`, `POST /piedras/{id}/split`, `GET /piedras/{id}/detalle`)**:
   - La piedra madre conserva su código original con peso reducido post-corte y genera nuevos registros `Piedra` vinculados vía `piedra_padre_id` con formato sin guion (`TRZ-YYYY-NNN-XXXR1`, `R2`, ..., o recursivo `...R1R1`) y `qr_token` HMAC-SHA256 propio.

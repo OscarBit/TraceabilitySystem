@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { formatCOP, parseCOPInput } from '../utils/currency';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { formatCOP, formatCOPLive, parseCOPInput } from '../utils/currency';
 
 export default function CurrencyInput({
   id,
@@ -11,22 +11,58 @@ export default function CurrencyInput({
   onChange,
 }) {
   const [isFocused, setIsFocused] = useState(false);
+  const inputRef = useRef(null);
+  const pendingCaretTokensRef = useRef(null);
 
   const rawValue = value == null ? '' : String(value);
   const formatted = formatCOP(rawValue);
+  const liveFormatted = formatCOPLive(rawValue);
   const displayValue = isFocused
-    ? rawValue
+    ? liveFormatted
     : rawValue !== '' && formatted !== '-'
       ? formatted
       : '';
 
+  useLayoutEffect(() => {
+    if (!isFocused || pendingCaretTokensRef.current == null || !inputRef.current) {
+      return;
+    }
+    const targetTokens = pendingCaretTokensRef.current;
+    pendingCaretTokensRef.current = null;
+
+    let pos = 0;
+    if (targetTokens === 0 && displayValue.startsWith('$')) {
+      pos = 1;
+    } else {
+      let seen = 0;
+      while (pos < displayValue.length && seen < targetTokens) {
+        if (/[0-9.]/.test(displayValue[pos])) {
+          seen += 1;
+        }
+        pos += 1;
+      }
+    }
+    try {
+      inputRef.current.setSelectionRange(pos, pos);
+    } catch {
+      // Ignorar en entornos sin soporte de selección
+    }
+  }, [displayValue, isFocused]);
+
   const handleChange = (e) => {
-    const clean = parseCOPInput(e.target.value);
+    const rawInput = e.target.value;
+    const selStart = e.target.selectionStart;
+    if (selStart != null) {
+      const before = rawInput.slice(0, selStart);
+      pendingCaretTokensRef.current = (before.match(/[0-9.]/g) || []).length;
+    }
+    const clean = parseCOPInput(rawInput);
     onChange?.(clean);
   };
 
   return (
     <input
+      ref={inputRef}
       id={id}
       type="text"
       inputMode="decimal"

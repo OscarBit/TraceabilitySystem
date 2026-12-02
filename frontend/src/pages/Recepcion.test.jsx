@@ -91,7 +91,10 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
       </MemoryRouter>
     );
 
-    // Step 1: Open OT with only cliente_id
+    // Step 1: Open OT with cliente_id + RUCOM digits (prefix RUCOM- attached automatically)
+    const rucomInput = screen.getByLabelText(/RUCOM/i);
+    expect(screen.getByText('RUCOM-')).toBeInTheDocument();
+    fireEvent.change(rucomInput, { target: { value: '987654321' } });
     fireEvent.click(screen.getByRole('button', { name: /select cliente/i }));
     fireEvent.click(screen.getByRole('button', { name: /abrir orden de trabajo/i }));
 
@@ -99,6 +102,8 @@ describe('Recepcion page (OT-first 2-step flow - CR-2026-001)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Paso 2: Registrar Lote en OT-2026-010/i)).toBeInTheDocument();
     });
+    const otCall = fetchSpy.mock.calls.find(([url, opts]) => url === '/ordenes/' && opts?.method === 'POST');
+    expect(JSON.parse(otCall[1].body).rucom).toBe('RUCOM-987654321');
 
     // Admin sees valor_por_quilate
     const valorInput = screen.getByLabelText(/Valor por Quilate COP/i);
