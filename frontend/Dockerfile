@@ -2,7 +2,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN rm -f package-lock.json && npm install
+RUN npm ci
 COPY . .
 # We need to build with the production API URL, this can be passed as an ARG later,
 # for now we'll rely on relative paths or Nginx proxy if needed.
