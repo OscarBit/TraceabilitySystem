@@ -95,7 +95,7 @@
 | `calidad` | `rw` | `r` | `r` | `r` | `r` |
 | `modo_conteo` | `rw` | `r` | `r` | `r` | `r` |
 | `peso_piedra_muestra_ct` | `rw` | `r` | `r` | `r` | `none` |
-| `estado_granel` | `rw` | `r` | `r` | `r` | `r` |
+| `estado_granel` | `rw` | `r` | `rw` | `r` | `r` |
 | `responsable_id` | `rw` | `r` | `r` | `none` | `none` |
 | `portador_id` | `rw` | `r` | `none` | `r` | `r` |
 | `portador_nombre` | `r` | `r` | `none` | `r` | `r` |
@@ -108,7 +108,7 @@
 | `quilates_entregados` | `rw` | `rw` | `r` | `r` | `r` |
 | `piedras_entregadas` | `rw` | `rw` | `r` | `r` | `r` |
 | `total_facturar` | `rw` | `none` | `none` | `r` | `none` |
-| `foto_url` | `rw` | `rw` | `r` | `r` | `r` |
+| `foto_url` | `rw` | `rw` | `rw` | `r` | `r` |
 | `motivo_discrepancia` | `rw` | `rw` | `r` | `r` | `none` |
 | `fecha_entrega` | `rw` | `rw` | `r` | `r` | `r` |
 | `ultima_nota` | `r` | `r` | `r` | `r` | `r` |
@@ -116,18 +116,25 @@
 | `entregas` | `r` | `r` | `r` | `r` | `r` |
 | `piedras` | `r` | `r` | `r` | `r` | `none` |
 | `piedras_generadas` | `r` | `r` | `r` | `none` | `none` |
+| `aprovechamiento_recortes` | `rw` | `rw` | `rw` | `r` | `r` |
+| `piedras_recortes` | `rw` | `rw` | `rw` | `r` | `r` |
+| `registros_recortes` | `r` | `r` | `r` | `none` | `none` |
 
 ## 4. `Piedra`
 | Campo | Administrador | Operador | Tallador | Cliente | Portador |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `id` | `rw` | `r` | `r` | `r` | `none` |
 | `lote_id` | `rw` | `r` | `r` | `r` | `none` |
+| `piedra_padre_id` | `rw` | `r` | `r` | `r` | `none` |
 | `estado_actual` | `rw` | `rw` | `rw` | `r` | `none` |
 | `qr_token` | `rw` | `r` | `r` | `none` | `none` |
 | `peso_ct` | `rw` | `rw` | `rw` | `r` | `none` |
 | `tallador_id` | `rw` | `rw` | `rw` | `none` | `none` |
 | `plan_corte` | `rw` | `rw` | `rw` | `r` | `none` |
 | `proceso_id` | `rw` | `rw` | `rw` | `r` | `none` |
+| `recortes` | `r` | `r` | `r` | `r` | `none` |
+| `lote_estado` | `r` | `r` | `r` | `r` | `none` |
+| `lote_is_active` | `r` | `r` | `r` | `r` | `none` |
 
 ## 5. `HistorialEstadoPiedra`
 | Campo | Administrador | Operador | Tallador | Cliente | Portador |
@@ -178,6 +185,21 @@
 | `autor_id` | `rw` | `r` | `r` | `none` | `none` |
 | `autor_nombre` | `r` | `r` | `r` | `none` | `none` |
 | `entrega_id` | `rw` | `r` | `r` | `r` | `none` |
-| `contenido` | `rw` | `rw` | `r` | `r` | `none` |
+| `contenido` | `rw` | `rw` | `rw` | `r` | `none` |
 | `fecha_creacion` | `rw` | `r` | `r` | `r` | `none` |
-| `fecha_actualizacion` | `rw` | `rw` | `r` | `r` | `none` |
+| `fecha_actualizacion` | `rw` | `rw` | `rw` | `r` | `none` |
+
+## 9. `RegistroRecorteLote`
+| Campo | Administrador | Operador | Tallador | Cliente | Portador |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `id` | `rw` | `r` | `r` | `none` | `none` |
+| `lote_id` | `rw` | `r` | `r` | `none` | `none` |
+| `piedra_madre_id` | `rw` | `r` | `r` | `none` | `none` |
+| `entrega_id` | `rw` | `r` | `r` | `none` | `none` |
+| `autor_id` | `rw` | `r` | `r` | `none` | `none` |
+| `autor_nombre` | `r` | `r` | `r` | `none` | `none` |
+| `cantidad_recortes` | `rw` | `rw` | `rw` | `none` | `none` |
+| `peso_recortes_ct` | `rw` | `rw` | `rw` | `none` | `none` |
+| `nota` | `rw` | `rw` | `rw` | `none` | `none` |
+| `foto_url` | `rw` | `rw` | `rw` | `none` | `none` |
+| `fecha_registro` | `rw` | `r` | `r` | `none` | `none` |

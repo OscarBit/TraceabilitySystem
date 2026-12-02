@@ -4,7 +4,7 @@ This file acts as the short-term and long-term memory for AI assistants working 
 
 ## 📍 Current State
 The project is a fully functional MVP with containerized deployment, formal domain documentation, and automated invariant/RBAC enforcement.
-- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules (`RN-01`–`RN-12`), partial lot deliveries (`EntregaLote`, `NotaLote`), per-lot pricing, 2FA for administrators, HMAC `qr_token` for operators, and live YAML-driven field-level RBAC filtering (`backend/app/config/entity_field_access.yaml`).
+- **Backend**: FastAPI REST API is stable. Implements strict lot/stone weight rules (`RN-01`–`RN-14`), stone splitting (`POST /piedras/{id}/split`), commercial cut-utilization (`POST /lotes/{id}/recortes`), partial lot deliveries (`EntregaLote`, `NotaLote`, `RegistroRecorteLote`), per-lot pricing, 2FA for administrators, HMAC `qr_token` for operators/talladores, and live YAML-driven field-level RBAC filtering (`backend/app/config/entity_field_access.yaml`).
 - **Frontend**: React SPA is functional. Implements deep linking for stones (`/trazabilidad/:id`) and lots (`/lotes/:id`), plus `OrdenTrabajo`, `CalidadLote`, and DIAN pre-invoicing views.
 - **Deployment**: `docker-compose.yml` is configured for production with Caddy (HTTPS) and Nginx (reverse proxy for `/api/`).
 - **Documentation & Governance**: Canonical domain rules (`docs/BUSINESS_RULES.md`), field-level access matrix (`docs/ENTITY_FIELD_ACCESS.md`), ADRs (`docs/adr/README.md`), and agent rules (`.agent/rules/business-rules.md`) are established.
@@ -13,6 +13,12 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-011 / ADR-009 — Aprovechamiento de Recortes (Splitting en Fina) y Entregas Extra en Lotes Fina y Comercial (`RN-14`, Dec 2026)**:
+  - Added `Piedra.piedra_padre_id`, `Lote.aprovechamiento_recortes`, `Lote.piedras_recortes`, and `RegistroRecorteLote` (with idempotent SQLite migrations in `migrations.py` and RBAC entries in `entity_field_access.yaml` hiding internal recorte evidence from `Cliente`/`Portador`).
+  - `POST /piedras/{id}/split` preserves mother stone ID with reduced post-cut weight and spawns newborn `Piedra` recortes (`{madre}R1`, `R2`, or recursive `...R1R1` without hyphen before `R`) with own HMAC-SHA256 `qr_token`, enforcing strict weight conservation (`post_corte + recortes <= pre_corte`) and mandatory internal note + optional WebP photo.
+  - Commercial cut-utilization supported both in-process (`POST /lotes/{id}/recortes`) and directly inside `POST /lotes/{id}/entregas`, avoiding premature auto-close on partial deliveries and enforcing per-lot extra-count rules in `PUT /ordenes/{id}/cerrar` while keeping `quilates_entregados <= peso_total_ct` inviolable.
+  - Enforced strict RBAC: desk reception/delivery/OT-close restricted to `Administrador` and `Operador` (with UI gating), `Tallador` enabled for workshop/splitting/notes with `RN-10` QR token verification and zero PII/financial exposure, and `Cliente`/`Portador` blocked (`403`) on all write endpoints.
+  - Internal recorte notes/photos are isolated in `RegistroRecorteLote` (`print:hidden` in `LoteViewer.jsx`) and excluded from printable `Acta "Recibido a Satisfacción"`.
 - **CR-2026-009 — Rediseño del Documento Contable de OT (`RN-08`, Dec 2026)**:
   - Redesigned `Detalles Facturación` in `OrdenTrabajoViewer.jsx` for accounting readability: shows `Valor por quilate` in the summary/CSV only for single-lot OTs, omits it on multi-lot OTs with the itemized lot table at the bottom, and isolates lot QR codes from accounting printouts (`printMode`).
 - **CR-2026-008 / ADR-008 — Ingreso a Granel por Conteo Estimado (`RN-13`, Dec 2026)**:

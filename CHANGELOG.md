@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-011 / ADR-009 — Aprovechamiento de Recortes, Splitting en Fina y Entregas Extra)
+- **Splitting de Piedras `Fina` (`RN-14`, `POST /piedras/{id}/split`, `GET /piedras/{id}/detalle`)**:
+  - La piedra madre conserva su código original con peso reducido post-corte y genera nuevos registros `Piedra` vinculados vía `piedra_padre_id` con formato sin guion (`TRZ-YYYY-NNN-XXXR1`, `R2`, ..., o recursivo `...R1R1`) y `qr_token` HMAC-SHA256 propio.
+  - Validación estricta de conservación de peso (`peso_post_corte + sum(recortes) <= peso_pre_corte`), monotonicidad decreciente en `POST /piedras/{id}/estado` y prohibición de retroceso a `Ingreso`.
+  - Endpoint `GET /lotes/{id}/piedras-qr` exclusivo de `Administrador` para reimpresión de QRs individuales incluidos recortes.
+- **Aprovechamiento de Recortes en `Comercial_*` (`POST /lotes/{id}/recortes` y `POST /lotes/{id}/entregas`)**:
+  - Doble punto de entrada: registro durante el proceso (`Recibido`/`EnProceso`) y directamente dentro del formulario de entregas parciales, evitando auto-cierre prematuro en lotes `Fina` con recortes o `Comercial_*` con `aprovechamiento_recortes` / `Estimado`.
+  - Validación por lote en `PUT /ordenes/{id}/cerrar` (`Estimado` o `aprovechamiento_recortes` permiten conteo extra, manteniendo siempre `quilates_entregados <= peso_total_ct` y `<= quilates_recibidos`).
+- **Aislamiento de Evidencia Interna (`RegistroRecorteLote`)**:
+  - Nota justificativa obligatoria y fotografía WebP opcional (`/uploads/*.webp`) almacenadas en `registros_recorte_lote`, ocultas de `Cliente`/`Portador` en `entity_field_access.yaml` y excluidas del **Acta "Recibido a Satisfacción"** (`print:hidden`).
+- **Endurecimiento RBAC / Seguridad (`RN-10` / OWASP API5)**:
+  - Recepción, entregas y cierre de OT (`POST /lotes/`, `POST /lotes/{id}/entregas`, `POST /ordenes/`, `PUT /ordenes/{id}/cerrar`) restringidos a `Administrador` y `Operador` (con guardias UI en `Navbar`, `Home`, `LoteViewer`, `OrdenTrabajoViewer`); `Tallador` habilitado en taller (`split`, `recortes`, notas, estado de proceso) con verificación `qr_token` y sin PII/finanzas; `Cliente`/`Portador` bloqueados (`403`) en escrituras.
+  - Validación segura de `foto_url` (`^/uploads/[a-zA-Z0-9_-]+\.webp$`) y límite de 10 MB (`413`) + manejo de imágenes corruptas (`400`) en `POST /upload/image`.
+- **Migración y UI (`StoneViewer.jsx`, `LoteViewer.jsx`, `OrdenTrabajoViewer.jsx`)**:
+  - Migración SQLite no destructiva e idempotente (`migrations.py`), modal de división con barra de conservación de peso y QRs imprimibles en `StoneViewer`, modal de recorte comercial y toggle en entregas en `LoteViewer`, badge `+Recortes` en `OrdenTrabajoViewer`, más `ADR-009` y `RN-14`.
+
 ### Added / Changed (CR-2026-010 — Estandarización Monetaria, Sistema Toast, Navegación Responsive y Accesibilidad UI)
 - **Estandarización Monetaria COP (`currency.js`, `CurrencyInput.jsx`)**:
   - Formato unificado `$60,000.00 COP` mediante `formatCOP` y limpieza de entrada con `parseCOPInput`.
