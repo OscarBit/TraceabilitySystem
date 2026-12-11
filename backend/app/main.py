@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi import UploadFile, File
 import uuid
 import os
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 import io
 
 # Mount uploads directory
@@ -69,6 +69,7 @@ async def upload_image(
     try:
         with Image.open(io.BytesIO(contents)) as img:
             img.load()
+            img = ImageOps.exif_transpose(img)
             if img.width > 1024:
                 ratio = 1024.0 / img.width
                 new_height = int(img.height * ratio)

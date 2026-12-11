@@ -13,6 +13,11 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-014 — Corrección de Carga de Imágenes, EXIF y Captura Directa con Cámara (Dec 2026)**:
+  - Fixed Nginx `413` upload connection failures (`client_max_body_size 15M;`) and added `/uploads/` proxy in `frontend/nginx.conf` + `frontend/vite.config.js`.
+  - Applied `ImageOps.exif_transpose(img)` in `backend/app/main.py` (`POST /upload/image`) so mobile portrait photos retain upright orientation.
+  - Added `imageUpload.js` (client-side Canvas compression + actionable HTTP error messages) and reusable `PhotoCaptureInput.jsx` (`getUserMedia` live camera modal with permission prompt + automatic `<input capture="environment">` fallback on LAN HTTP) across all 7 upload points in `Recepcion.jsx`, `LoteViewer.jsx`, and `StoneViewer.jsx`.
+  - Fixed `scripts/backup.ps1` PowerShell 5.1 encoding and hot-backup snapshot copy path.
 - **CR-2026-013 — `RucomInput` con prefijo fijo y `CurrencyInput` con preformateo en vivo (Dec 2026)**:
   - Added `RucomInput.jsx` across `Recepcion.jsx`, `OrdenTrabajoViewer.jsx`, and `AdminPanel.jsx` with a non-editable `RUCOM-` prefix before the numeric input, accepting only digits and emitting `RUCOM-<digits>` (or empty when cleared).
   - Updated `currency.js` (`formatCOPLive`) and `CurrencyInput.jsx` to format numbers live while typing (`$10,000`, preserving explicit decimals and caret position) and append `.00 COP` automatically on blur when decimals are omitted.

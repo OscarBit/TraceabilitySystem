@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
+import PhotoCaptureInput from './PhotoCaptureInput';
 import { useToastStore } from '../store/useToastStore';
 
 const ESTADO_BADGE = {
@@ -155,35 +156,21 @@ export default function LoteViewer() {
     }
   };
 
-  const handleLoteFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingLoteFoto(true);
-    try {
-      const url = await uploadWebpImage(file);
-      const res = await fetchAuth(`/lotes/${loteId}/estado`, {
-        method: 'PATCH',
-        body: JSON.stringify({ foto_url: url }),
-      });
-      if (res.ok) {
-        await fetchLote();
-      } else {
-        const err = await res.json();
-        useToastStore.getState().addToast({
-          type: 'error',
-          title: 'Error de carga',
-          message: err.detail || 'Error al guardar la fotografía del lote',
-        });
-      }
-    } catch (err) {
-      console.error(err);
+  const handleLoteFotoSaved = async (url) => {
+    if (!url) return;
+    const res = await fetchAuth(`/lotes/${loteId}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ foto_url: url }),
+    });
+    if (res.ok) {
+      await fetchLote();
+    } else {
+      const err = await res.json().catch(() => ({}));
       useToastStore.getState().addToast({
         type: 'error',
-        title: 'Error de conexión',
-        message: err.message || 'Error de conexión al subir la fotografía',
+        title: 'Error de carga',
+        message: err.detail || 'Error al guardar la fotografía del lote',
       });
-    } finally {
-      setIsUploadingLoteFoto(false);
     }
   };
 
@@ -747,10 +734,14 @@ export default function LoteViewer() {
                     <p className="text-xs text-gray-400">Opcional · Puede cargarse o actualizarse en cualquier estado activo.</p>
                   </div>
                 </div>
-                <label className={`px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm font-bold rounded-lg cursor-pointer ${isUploadingLoteFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                  {isUploadingLoteFoto ? 'Subiendo...' : (lote.foto_url ? 'Actualizar Fotografía' : 'Subir Fotografía')}
-                  <input type="file" accept="image/*" className="hidden" onChange={handleLoteFotoUpload} disabled={isUploadingLoteFoto} />
-                </label>
+                <PhotoCaptureInput
+                  value={lote.foto_url || ''}
+                  onChange={handleLoteFotoSaved}
+                  showPreview={false}
+                  allowRemove={false}
+                  uploadLabel="Subir Fotografía"
+                  changeLabel="Actualizar Fotografía"
+                />
               </div>
             )}
 
@@ -1095,15 +1086,14 @@ export default function LoteViewer() {
                     </div>
                     <div>
                       <label className="text-xs font-semibold text-gray-300 block mb-1">Fotografía de Entrega (Opcional · WebP)</label>
-                      <div className="flex items-center gap-3">
-                        <label className={`px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingEntregaFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                          {isUploadingEntregaFoto ? 'Subiendo...' : (entregaFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
-                          <input type="file" accept="image/*" className="hidden" onChange={handleEntregaFotoUpload} disabled={isUploadingEntregaFoto} />
-                        </label>
-                        {entregaFotoUrl && (
-                          <img src={entregaFotoUrl} alt="Foto de entrega" className="w-12 h-12 object-cover rounded border border-gray-600" />
-                        )}
-                      </div>
+                      <PhotoCaptureInput
+                        value={entregaFotoUrl}
+                        onChange={setEntregaFotoUrl}
+                        previewAlt="Foto de entrega"
+                        uploadLabel="Subir Foto"
+                        changeLabel="Cambiar Foto"
+                        compact
+                      />
                     </div>
                   </div>
 
@@ -1199,15 +1189,15 @@ export default function LoteViewer() {
                       </div>
                       <div>
                         <label className="text-xs text-gray-300 block mb-1">Fotografía interna de recortes (Opcional · WebP)</label>
-                        <div className="flex items-center gap-3">
-                          <label className={`px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingAprovFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                            {isUploadingAprovFoto ? 'Subiendo...' : (entregaAprovFotoUrl ? 'Cambiar Evidencia' : 'Subir Evidencia')}
-                            <input type="file" accept="image/*" className="hidden" onChange={handleAprovFotoUpload} disabled={isUploadingAprovFoto} />
-                          </label>
-                          {entregaAprovFotoUrl && (
-                            <img src={entregaAprovFotoUrl} alt="Evidencia aprovechamiento" className="w-12 h-12 object-cover rounded border border-purple-500/50" />
-                          )}
-                        </div>
+                        <PhotoCaptureInput
+                          value={entregaAprovFotoUrl}
+                          onChange={setEntregaAprovFotoUrl}
+                          previewAlt="Evidencia aprovechamiento"
+                          uploadLabel="Subir Evidencia"
+                          changeLabel="Cambiar Evidencia"
+                          compact
+                          accentClass="bg-purple-700 hover:bg-purple-600 border-purple-500"
+                        />
                       </div>
                     </div>
                   )}
@@ -1339,13 +1329,15 @@ export default function LoteViewer() {
 
               <div>
                 <label className="text-xs font-semibold text-gray-300 block mb-1">Fotografía de evidencia (Opcional · WebP)</label>
-                <div className="flex items-center gap-3">
-                  <label className={`px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingRecorteFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                    {isUploadingRecorteFoto ? 'Subiendo...' : (recorteFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
-                    <input type="file" accept="image/*" className="hidden" onChange={handleRecorteFotoUpload} disabled={isUploadingRecorteFoto} />
-                  </label>
-                  {recorteFotoUrl && <img src={recorteFotoUrl} alt="Evidencia recorte" className="w-12 h-12 object-cover rounded border border-gray-600" />}
-                </div>
+                <PhotoCaptureInput
+                  value={recorteFotoUrl}
+                  onChange={setRecorteFotoUrl}
+                  previewAlt="Evidencia recorte"
+                  uploadLabel="Subir Foto"
+                  changeLabel="Cambiar Foto"
+                  compact
+                  accentClass="bg-purple-700 hover:bg-purple-600 border-purple-500"
+                />
               </div>
 
               <div className="flex gap-3 pt-2">

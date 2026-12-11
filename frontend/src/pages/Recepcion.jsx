@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import DynamicActorSelect from '../components/DynamicActorSelect';
 import CurrencyInput from '../components/CurrencyInput';
 import RucomInput from '../components/RucomInput';
+import PhotoCaptureInput from '../components/PhotoCaptureInput';
 import { formatCOP } from '../utils/currency';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
@@ -118,40 +119,6 @@ export default function Recepcion() {
       });
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const addToast = useToastStore.getState().addToast;
-    setIsUploadingFoto(true);
-    const formPayload = new FormData();
-    formPayload.append('file', file);
-    try {
-      const res = await fetchAuth('/upload/image', {
-        method: 'POST',
-        body: formPayload,
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setFotoUrl(data.url);
-      } else {
-        addToast({
-          type: 'error',
-          title: 'Error de carga',
-          message: 'Error al subir la fotografía del lote',
-        });
-      }
-    } catch (err) {
-      console.error(err);
-      addToast({
-        type: 'error',
-        title: 'Error de conexión',
-        message: 'Error de conexión al subir la imagen',
-      });
-    } finally {
-      setIsUploadingFoto(false);
     }
   };
 
@@ -509,18 +476,13 @@ export default function Recepcion() {
 
           <div>
             <label className="text-sm font-semibold text-gray-300 block mb-2">Fotografía del Lote (Opcional · WebP)</label>
-            <div className="flex items-center gap-4">
-              <label className={`px-4 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-gray-200 hover:bg-gray-700 cursor-pointer ${isUploadingFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                {isUploadingFoto ? 'Subiendo...' : (fotoUrl ? 'Cambiar Fotografía' : 'Subir Fotografía')}
-                <input type="file" accept="image/*" className="hidden" onChange={handleFotoUpload} disabled={isUploadingFoto} />
-              </label>
-              {fotoUrl && (
-                <div className="flex items-center gap-2">
-                  <img src={fotoUrl} alt="Vista previa del lote" className="w-12 h-12 object-cover rounded border border-gray-600" />
-                  <button type="button" onClick={() => setFotoUrl('')} className="text-xs text-red-400 hover:underline cursor-pointer">Quitar</button>
-                </div>
-              )}
-            </div>
+            <PhotoCaptureInput
+              value={fotoUrl}
+              onChange={setFotoUrl}
+              previewAlt="Vista previa del lote"
+              uploadLabel="Subir Fotografía"
+              changeLabel="Cambiar Fotografía"
+            />
           </div>
 
           <div className="flex gap-3">

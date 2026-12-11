@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-014 — Corrección de Carga de Imágenes, EXIF, Backup y Captura Directa con Cámara)
+- **Infraestructura, Proxy y Backend (`frontend/nginx.conf`, `frontend/vite.config.js`, `backend/app/main.py`)**:
+  - Configurado `client_max_body_size 15M;` y proxy `location /uploads/` en `frontend/nginx.conf` (además de proxy `/uploads` en `vite.config.js`), resolviendo el error `413` / conexión al subir fotos grandes y la visualización de imágenes WebP en Docker.
+  - Aplicado `ImageOps.exif_transpose(img)` en `POST /upload/image` para evitar que fotos verticales tomadas desde móvil/tablet se guarden rotadas.
+- **Captura Directa con Cámara y Compresión en Cliente (`PhotoCaptureInput.jsx`, `imageUpload.js`)**:
+  - Nuevo componente reutilizable `PhotoCaptureInput` con botón **Tomar Foto** (solicita permiso `navigator.mediaDevices.getUserMedia` con cámara trasera por defecto y modal en vivo, o fallback automático a `<input type="file" capture="environment">` en contextos HTTP de red local) + botón **Subir Fotografía**, reemplazando los 7 inputs duplicados en `Recepcion.jsx`, `LoteViewer.jsx` y `StoneViewer.jsx`.
+  - Compresión/redimensionado previo en cliente vía Canvas (`compressImageForUpload`) y mensajes de error HTTP específicos (`413`, `400`, `403`, permiso denegado) en `uploadImageFile`.
+- **Script de Respaldo (`scripts/backup.ps1`)**:
+  - Corregida compatibilidad de codificación en PowerShell 5.1 y extracción exacta del snapshot generado por `backend/backup.py`.
+
 ### Added / Changed (CR-2026-013 — Prefijo Fijo `RUCOM-` y Formato Monetario en Vivo)
 - **`RucomInput.jsx`**: Nuevo componente reutilizable con prefijo visual fijo `RUCOM-` antes del campo (integrado en `Recepcion.jsx`, `OrdenTrabajoViewer.jsx` y `AdminPanel.jsx`), restringiendo la captura al número y normalizando valores pegados a `RUCOM-<dígitos>`.
 - **`CurrencyInput.jsx` y `currency.js` (`formatCOPLive`)**: Preformateo en vivo mientras el usuario escribe (`10000` → `$10,000` preservando decimales explícitos como `$10,000.5` y posición del cursor), agregando automáticamente `.00 COP` al perder el foco (`$10,000.00 COP`) si no se especificaron decimales.

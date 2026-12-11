@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useStoneStore } from '../store/useStoneStore';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
-import { Camera } from 'lucide-react';
+import PhotoCaptureInput from './PhotoCaptureInput';
 import { fetchAuth } from '../utils/api';
 import { useToastStore } from '../store/useToastStore';
 
@@ -627,23 +627,20 @@ export default function StoneViewer() {
         {/* Foto */}
         <div className="col-span-1 md:col-span-2">
           <label className="text-sm font-semibold text-gray-300 mb-2 block">Fotografía del Estado</label>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             {formData.foto_url && (
               <img src={formData.foto_url.startsWith('http') ? formData.foto_url : `${import.meta.env.VITE_API_URL || ''}${formData.foto_url}`} alt="Piedra" className="w-32 h-32 object-cover rounded-lg border border-border bg-black" />
             )}
             
             {(!isReadOnly && activeTab !== 'Entregado') && (
-              <label className={`flex flex-col items-center justify-center w-32 h-32 border-2 border-dashed border-gray-600 rounded-lg bg-gray-800/50 hover:bg-gray-800 transition-colors cursor-pointer ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                {isUploading ? (
-                  <span className="text-sm text-gray-400">Subiendo...</span>
-                ) : (
-                  <>
-                    <Camera className="w-8 h-8 text-gray-400 mb-2" />
-                    <span className="text-xs text-gray-400 font-medium text-center px-2">Subir / Cambiar Foto</span>
-                  </>
-                )}
-                <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} disabled={isUploading} />
-              </label>
+              <PhotoCaptureInput
+                value={formData.foto_url || ''}
+                onChange={(url) => setFormData(prev => ({ ...prev, foto_url: url }))}
+                showPreview={false}
+                allowRemove={false}
+                uploadLabel="Subir Foto"
+                changeLabel="Cambiar Foto"
+              />
             )}
           </div>
         </div>
@@ -852,13 +849,14 @@ export default function StoneViewer() {
 
             <div>
               <label className="text-xs font-semibold text-gray-300 block mb-1">Evidencia Fotográfica (Opcional · WebP)</label>
-              <div className="flex items-center gap-3">
-                <label className={`px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold rounded cursor-pointer ${isUploadingSplitFoto ? 'opacity-50 pointer-events-none' : ''}`}>
-                  {isUploadingSplitFoto ? 'Subiendo...' : (splitFotoUrl ? 'Cambiar Foto' : 'Subir Foto')}
-                  <input type="file" accept="image/*" className="hidden" onChange={handleSplitFotoUpload} disabled={isUploadingSplitFoto} />
-                </label>
-                {splitFotoUrl && <img src={splitFotoUrl} alt="Evidencia división" className="w-12 h-12 object-cover rounded border border-gray-600" />}
-              </div>
+              <PhotoCaptureInput
+                value={splitFotoUrl}
+                onChange={setSplitFotoUrl}
+                previewAlt="Evidencia división"
+                uploadLabel="Subir Foto"
+                changeLabel="Cambiar Foto"
+                compact
+              />
             </div>
 
             <div className="flex gap-3 pt-2">
