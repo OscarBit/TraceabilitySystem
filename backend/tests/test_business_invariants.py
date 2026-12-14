@@ -854,3 +854,146 @@ def test_strict_rbac_tallador_cliente_portador_and_qr_enforcement(
         assert ot_list.status_code == 200
 
 
+def test_rn15_admin_revert_and_direct_edit(
+    client, test_db, auth_headers_admin, auth_headers_operador
+):
+    portador_id = _ensure_portador_bi(test_db)
+    lote_res = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": portador_id,
+            "cantidad_piedras": 1,
+            "peso_total_ct": 10.0,
+            "calidad": "Fina",
+        },
+        headers=auth_headers_admin,
+    )
+    assert lote_res.status_code == 200
+    p1 = lote_res.json()["piedras_generadas"][0]
+    p1_id, p1_qr = p1["id"], p1["qr_token"]
+
+    # Avanzar Ingreso -> Desbaste -> Tallado
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Ingreso", "peso_ct": 4.0, "longitud_mm": 5.0, "notas": "Inicial", "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    ).status_code == 200
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Desbaste", "peso_ct": 3.2, "notas": "Desbaste 1", "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    ).status_code == 200
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Tallado", "peso_ct": 2.5, "notas": "Tallado 1", "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    ).status_code == 200
+
+    # Operador no puede revertir ni editar directamente (403)
+    assert client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Desbaste"},
+        headers=auth_headers_operador,
+    ).status_code == 403
+    assert client.put(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Tallado", "peso_ct": 2.6, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    ).status_code == 403
+
+    # Admin no puede revertir al mismo estado o a uno posterior (400)
+    assert client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Tallado"},
+        headers=auth_headers_admin,
+    ).status_code == 400
+    assert client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Entregado"},
+        headers=auth_headers_admin,
+    ).status_code == 400
+
+    # Admin revierte Tallado -> Desbaste
+    rev_desbaste = client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Desbaste"},
+        headers=auth_headers_admin,
+    )
+    assert rev_desbaste.status_code == 200
+    assert rev_desbaste.json()["estado_actual"] == "Desbaste"
+
+    hist_after_rev = client.get(f"/piedras/{p1_id}/historial", headers=auth_headers_admin).json()
+    assert [h["estado_registrado"] for h in hist_after_rev] == ["Ingreso", "Desbaste"]
+
+    # Admin edita Desbaste directamente (permite subir peso respecto al error 3.2 -> 3.5, <= Ingreso 4.0)
+    assert client.put(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Desbaste", "peso_ct": 4.5},
+        headers=auth_headers_admin,
+    ).status_code == 400
+
+    edit_desbaste = client.put(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Desbaste",
+            "peso_ct": 3.5,
+            "longitud_mm": 4.8,
+            "foto_url": "/uploads/fix.webp",
+            "notas": "Peso corregido",
+        },
+        headers=auth_headers_admin,
+    )
+    assert edit_desbaste.status_code == 200
+    assert edit_desbaste.json()["peso_ct"] == 3.5
+    assert edit_desbaste.json()["longitud_mm"] == 4.8
+    assert edit_desbaste.json()["foto_url"] == "/uploads/fix.webp"
+    assert edit_desbaste.json()["notas"] == "Peso corregido"
+
+    hist_after_edit = client.get(f"/piedras/{p1_id}/historial", headers=auth_headers_admin).json()
+    assert [h["estado_registrado"] for h in hist_after_edit] == ["Ingreso", "Desbaste"]
+
+    # Admin revierte Desbaste -> Ingreso y recalibra peso inicial (4.0 -> 5.5, <= lote 10.0)
+    rev_ingreso = client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Ingreso"},
+        headers=auth_headers_admin,
+    )
+    assert rev_ingreso.status_code == 200
+    assert rev_ingreso.json()["estado_actual"] == "Ingreso"
+
+    # RN-01 sigue aplicando (11.0 > 10.0)
+    assert client.put(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Ingreso", "peso_ct": 11.0},
+        headers=auth_headers_admin,
+    ).status_code == 400
+
+    edit_ingreso = client.put(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Ingreso", "peso_ct": 5.5, "notas": "Ingreso corregido"},
+        headers=auth_headers_admin,
+    )
+    assert edit_ingreso.status_code == 200
+    assert edit_ingreso.json()["peso_ct"] == 5.5
+
+    # Bloqueo estricto en Entregado (403)
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Entregado", "peso_ct": 5.0},
+        headers=auth_headers_admin,
+    ).status_code == 200
+    assert client.post(
+        f"/piedras/{p1_id}/revertir",
+        json={"estado_destino": "Ingreso"},
+        headers=auth_headers_admin,
+    ).status_code == 403
+    assert client.put(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Entregado", "peso_ct": 4.9},
+        headers=auth_headers_admin,
+    ).status_code == 403
+
+
+

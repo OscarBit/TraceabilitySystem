@@ -178,4 +178,75 @@ describe('StoneViewer component', () => {
       expect(screen.getByText('TRZ-2026-002-001R2')).toBeInTheDocument();
     });
   });
+
+  it('allows Administrador to revert a stone to a previous state and save direct edits', async () => {
+    let reverted = false;
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-003-001',
+            lote_id: 'TRZ-2026-003',
+            estado_actual: reverted ? 'Ingreso' : 'Desbaste',
+            peso_ct: reverted ? 4.0 : 3.2,
+            recortes: [],
+            lote_estado: 'EnProceso',
+            lote_is_active: 1,
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () =>
+            reverted
+              ? [{ id: 1, estado_registrado: 'Ingreso', peso_ct: 4.0, notas: 'Inicial' }]
+              : [
+                  { id: 1, estado_registrado: 'Ingreso', peso_ct: 4.0, notas: 'Inicial' },
+                  { id: 2, estado_registrado: 'Desbaste', peso_ct: 3.2, notas: 'Desbaste 1' },
+                ],
+        };
+      }
+      if (url.includes('/revertir') && opts?.method === 'POST') {
+        reverted = true;
+        return { ok: true, json: async () => ({ id: 'TRZ-2026-003-001', estado_actual: 'Ingreso' }) };
+      }
+      if (url.includes('/estado') && opts?.method === 'PUT') {
+        return {
+          ok: true,
+          json: async () => ({ id: 1, estado_registrado: 'Ingreso', peso_ct: 4.5, notas: 'Corregido' }),
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-003-001']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const ingresoTab = await screen.findByRole('button', { name: /1\s*Ingreso/i });
+    fireEvent.click(ingresoTab);
+
+    const revertBtn = await screen.findByRole('button', { name: /Volver a Ingreso y habilitar edición/i });
+    fireEvent.click(revertBtn);
+
+    const saveCorrectionBtn = await screen.findByRole('button', { name: /Guardar Corrección: Ingreso/i });
+    fireEvent.click(saveCorrectionBtn);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/piedras/TRZ-2026-003-001/revertir',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/piedras/TRZ-2026-003-001/estado',
+        expect.objectContaining({ method: 'PUT' })
+      );
+    });
+  });
 });

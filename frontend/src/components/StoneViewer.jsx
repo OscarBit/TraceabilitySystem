@@ -23,6 +23,8 @@ export default function StoneViewer() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isAdminEditing, setIsAdminEditing] = useState(false);
+  const [isReverting, setIsReverting] = useState(false);
   const [procesos, setProcesos] = useState([]);
   const [ubicaciones, setUbicaciones] = useState([]);
   const [showNewProcesoModal, setShowNewProcesoModal] = useState(false);
@@ -170,6 +172,7 @@ export default function StoneViewer() {
     const isCompleted = record !== undefined;
     
     setIsReadOnly(isPast || isCompleted);
+    setIsAdminEditing(false);
     
     if (record) {
       setFormData(record);
@@ -244,31 +247,91 @@ export default function StoneViewer() {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
+  const handleRevertToState = async () => {
+    if (isReverting) return;
+    const addToast = useToastStore.getState().addToast;
+    setIsReverting(true);
+    try {
+      const res = await fetchAuth(`/piedras/${piedraId}/revertir`, {
+        method: 'POST',
+        body: JSON.stringify({ estado_destino: activeTab }),
+      });
+      if (res.ok) {
+        await fetchDetalle();
+        await fetchHistory();
+        updatePiedraState(piedraId, activeTab);
+        setIsAdminEditing(true);
+        addToast({
+          type: 'success',
+          title: 'Estado revertido',
+          message: `La piedra volvió a ${activeTab}. Edición habilitada.`,
+        });
+      } else {
+        const err = await res.json();
+        addToast({
+          type: 'error',
+          title: 'Error al revertir estado',
+          message: err.detail || 'No se pudo revertir el estado',
+        });
+      }
+    } catch (e) {
+      console.error(e);
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al revertir el estado',
+      });
+    } finally {
+      setIsReverting(false);
+    }
+  };
+
   const handleSave = async () => {
     if (isSaving) return;
     const addToast = useToastStore.getState().addToast;
     setIsSaving(true);
     try {
+      const toNumOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
       const payload = {
         estado: activeTab,
-        ...formData,
-        qr_token: qrToken || undefined
+        peso_ct: toNumOrNull(formData.peso_ct),
+        longitud_mm: toNumOrNull(formData.longitud_mm),
+        ancho_mm: toNumOrNull(formData.ancho_mm),
+        profundo_mm: toNumOrNull(formData.profundo_mm),
+        plan_corte: formData.plan_corte || null,
+        proceso_id: toNumOrNull(formData.proceso_id),
+        ubicacion_id: toNumOrNull(formData.ubicacion_id),
+        tallador_id: toNumOrNull(formData.tallador_id),
+        foto_url: formData.foto_url || null,
+        notas: formData.notas ?? null,
+        qr_token: qrToken || undefined,
       };
       const res = await fetchAuth(`/piedras/${piedraId}/estado`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
+        method: isAdminEditing ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
       });
-      
+
       if (res.ok) {
         const updatedRecord = await res.json();
-        setEstadosHistorial([...estadosHistorial, updatedRecord]);
-        updatePiedraState(piedraId, activeTab);
-        setIsReadOnly(true);
-        addToast({
-          type: 'success',
-          title: 'Estado guardado',
-          message: `Estado ${activeTab} registrado correctamente.`,
-        });
+        if (isAdminEditing) {
+          await fetchDetalle();
+          await fetchHistory();
+          setIsAdminEditing(false);
+          addToast({
+            type: 'success',
+            title: 'Corrección guardada',
+            message: `Valores de ${activeTab} actualizados correctamente.`,
+          });
+        } else {
+          setEstadosHistorial([...estadosHistorial, updatedRecord]);
+          updatePiedraState(piedraId, activeTab);
+          setIsReadOnly(true);
+          addToast({
+            type: 'success',
+            title: 'Estado guardado',
+            message: `Estado ${activeTab} registrado correctamente.`,
+          });
+        }
       } else {
         const error = await res.json();
         addToast({
@@ -378,6 +441,16 @@ export default function StoneViewer() {
   const latestConPeso = [...estadosHistorial].reverse().find((h) => h.peso_ct != null && h.peso_ct > 0);
   const pesoPreCorte = detalle?.peso_ct ?? latestConPeso?.peso_ct ?? null;
   const estadoActualPiedra = detalle?.estado_actual || (estadosHistorial.length > 0 ? estadosHistorial[estadosHistorial.length - 1].estado_registrado : 'Ingreso');
+  const effectiveReadOnly = isReadOnly && !isAdminEditing;
+  const isPastState = ESTADOS.indexOf(activeTab) < ESTADOS.indexOf(estadoActualPiedra);
+  const hasRecordForActiveTab = estadosHistorial.some((h) => h.estado_registrado === activeTab);
+  const canAdminEditStone = Boolean(
+    isAdmin &&
+    !errorMsg &&
+    estadoActualPiedra !== 'Entregado' &&
+    detalle?.lote_estado !== 'Entregado' &&
+    detalle?.lote_is_active !== 0
+  );
   const canSplitStone = Boolean(
     canWorkshop &&
     !errorMsg &&
@@ -528,6 +601,23 @@ export default function StoneViewer() {
         })}
       </div>
 
+      {/* Admin Revert / Edit Banner */}
+      {canAdminEditStone && isPastState && (
+        <div className="p-3 bg-amber-950/30 border border-amber-500/40 rounded-lg flex flex-wrap items-center justify-between gap-2 text-sm print:hidden">
+          <span className="text-amber-200">
+            Estado anterior (<strong className="text-white">{activeTab}</strong>). Como Administrador puedes devolver la piedra a este estado para corregir sus valores.
+          </span>
+          <button
+            type="button"
+            onClick={handleRevertToState}
+            disabled={isReverting}
+            className="text-xs px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
+          >
+            {isReverting ? 'Revirtiendo...' : `Volver a ${activeTab} y habilitar edición`}
+          </button>
+        </div>
+      )}
+
       {/* Dynamic Form */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
@@ -535,19 +625,19 @@ export default function StoneViewer() {
         <div className="col-span-1 md:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>
               <label className="text-sm font-semibold text-gray-300">Peso (ct)</label>
-              <input type="number" name="peso_ct" value={formData.peso_ct || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
+              <input type="number" name="peso_ct" value={formData.peso_ct || ''} onChange={handleChange} disabled={effectiveReadOnly || (activeTab === 'Entregado' && !effectiveReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
             <div>
               <label className="text-sm font-semibold text-gray-300">Largo (mm)</label>
-              <input type="number" name="longitud_mm" value={formData.longitud_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
+              <input type="number" name="longitud_mm" value={formData.longitud_mm || ''} onChange={handleChange} disabled={effectiveReadOnly || (activeTab === 'Entregado' && !effectiveReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
             <div>
               <label className="text-sm font-semibold text-gray-300">Ancho (mm)</label>
-              <input type="number" name="ancho_mm" value={formData.ancho_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
+              <input type="number" name="ancho_mm" value={formData.ancho_mm || ''} onChange={handleChange} disabled={effectiveReadOnly || (activeTab === 'Entregado' && !effectiveReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
             <div>
               <label className="text-sm font-semibold text-gray-300">Alto (mm)</label>
-              <input type="number" name="profundo_mm" value={formData.profundo_mm || ''} onChange={handleChange} disabled={isReadOnly || (activeTab === 'Entregado' && !isReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
+              <input type="number" name="profundo_mm" value={formData.profundo_mm || ''} onChange={handleChange} disabled={effectiveReadOnly || (activeTab === 'Entregado' && !effectiveReadOnly)} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50" />
             </div>
         </div>
 
@@ -555,7 +645,7 @@ export default function StoneViewer() {
         <div className="col-span-1 md:col-span-2">
           <div className="flex justify-between items-center mb-1">
             <label className="text-sm font-semibold text-gray-300">Proceso (Plan de Corte / Tratamiento)</label>
-            {isAdmin && !isReadOnly && activeTab === 'Ingreso' && (
+            {isAdmin && !effectiveReadOnly && activeTab === 'Ingreso' && (
               <button 
                 onClick={() => setShowNewProcesoModal(true)}
                 className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded transition"
@@ -568,7 +658,7 @@ export default function StoneViewer() {
              name="proceso_id" 
              value={formData.proceso_id || ''} 
              onChange={handleChange} 
-             disabled={isReadOnly || activeTab !== 'Ingreso'} 
+             disabled={effectiveReadOnly || activeTab !== 'Ingreso'} 
              className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50 outline-none focus:border-blue-500"
           >
              <option value="" disabled>Seleccione un proceso...</option>
@@ -576,7 +666,7 @@ export default function StoneViewer() {
                <option key={p.id} value={p.id}>{p.nombre}</option>
              ))}
           </select>
-          {isReadOnly && formData.plan_corte && !formData.proceso_id && (
+          {effectiveReadOnly && formData.plan_corte && !formData.proceso_id && (
             <p className="text-xs text-gray-400 mt-1">Antiguo plan: {formData.plan_corte}</p>
           )}
         </div>
@@ -590,7 +680,7 @@ export default function StoneViewer() {
              name="ubicacion_id" 
              value={formData.ubicacion_id || ''} 
              onChange={handleChange} 
-             disabled={isReadOnly} 
+             disabled={effectiveReadOnly} 
              className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50 outline-none focus:border-blue-500"
           >
              <option value="">Seleccione el área o estado de custodia...</option>
@@ -600,7 +690,7 @@ export default function StoneViewer() {
                </option>
              ))}
           </select>
-          {isReadOnly && formData.ubicacion && (
+          {effectiveReadOnly && formData.ubicacion && (
             <p className="text-xs text-blue-400 mt-1">Área registrada: {formData.ubicacion.nombre}</p>
           )}
         </div>
@@ -608,7 +698,7 @@ export default function StoneViewer() {
         {/* Tallador - Only active from Desbaste onwards */}
         {ESTADOS.indexOf(activeTab) >= 1 && (
           <div className="col-span-1 md:col-span-2">
-            {isReadOnly ? (
+            {effectiveReadOnly ? (
                <div>
                   <label className="text-sm font-semibold text-gray-300">Tallador Asignado (ID)</label>
                   <input type="text" value={formData.tallador_id || 'N/A'} disabled className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground opacity-50" />
@@ -632,12 +722,12 @@ export default function StoneViewer() {
               <img src={formData.foto_url.startsWith('http') ? formData.foto_url : `${import.meta.env.VITE_API_URL || ''}${formData.foto_url}`} alt="Piedra" className="w-32 h-32 object-cover rounded-lg border border-border bg-black" />
             )}
             
-            {(!isReadOnly && activeTab !== 'Entregado') && (
+            {(!effectiveReadOnly && activeTab !== 'Entregado') && (
               <PhotoCaptureInput
                 value={formData.foto_url || ''}
                 onChange={(url) => setFormData(prev => ({ ...prev, foto_url: url }))}
                 showPreview={false}
-                allowRemove={false}
+                allowRemove={isAdminEditing}
                 uploadLabel="Subir Foto"
                 changeLabel="Cambiar Foto"
               />
@@ -648,20 +738,44 @@ export default function StoneViewer() {
         {/* Notas */}
         <div className="col-span-1 md:col-span-2">
           <label className="text-sm font-semibold text-gray-300">Notas Adicionales</label>
-          <textarea name="notas" value={formData.notas || ''} onChange={handleChange} disabled={isReadOnly} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground h-24 resize-none disabled:opacity-50" />
+          <textarea name="notas" value={formData.notas || ''} onChange={handleChange} disabled={effectiveReadOnly} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground h-24 resize-none disabled:opacity-50" />
         </div>
 
       </div>
 
       {/* Footer / Actions */}
-      {!isReadOnly && (
+      {canAdminEditStone && !isPastState && hasRecordForActiveTab && !isAdminEditing && (
         <div className="flex justify-end mt-4 print:hidden">
+          <button
+            type="button"
+            onClick={() => setIsAdminEditing(true)}
+            className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+          >
+            Habilitar edición (Admin)
+          </button>
+        </div>
+      )}
+
+      {!effectiveReadOnly && (
+        <div className="flex justify-end gap-3 mt-4 print:hidden">
+          {isAdminEditing && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsAdminEditing(false);
+                loadFormDataForState(activeTab);
+              }}
+              className="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 text-white font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              Cancelar edición
+            </button>
+          )}
           <button 
             onClick={handleSave}
             disabled={isSaving}
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors shadow-lg shadow-blue-500/20 cursor-pointer"
           >
-            {isSaving ? 'Guardando...' : `Guardar Estado: ${activeTab}`}
+            {isSaving ? 'Guardando...' : isAdminEditing ? `Guardar Corrección: ${activeTab}` : `Guardar Estado: ${activeTab}`}
           </button>
         </div>
       )}

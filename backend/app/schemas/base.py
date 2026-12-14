@@ -315,6 +315,10 @@ class PiedraEstadoUpdate(BaseModel):
         return validate_safe_foto_url(v)
 
 
+class PiedraRevertirRequest(BaseModel):
+    estado_destino: EstadoPiedra
+
+
 class PiedraRecorteInput(BaseModel):
     peso_ct: float = Field(..., gt=0)
     longitud_mm: Optional[float] = Field(default=None, gt=0)

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-015 / ADR-010 — Reversión a Estado Anterior y Edición Directa de Piedra por Administrador)
+- **Backend (`backend/app/routers/piedras.py`, `backend/app/schemas/base.py`, `RN-15`)**:
+  - Nuevo endpoint `POST /piedras/{id}/revertir` exclusivo de `Administrador` (`403` otros roles): permite devolver una piedra en proceso (`Desbaste`/`Tallado`) a un estado estrictamente anterior (`Ingreso`/`Desbaste`), eliminando los registros de `HistorialEstadoPiedra` posteriores y actualizando `estado_actual`. Bloqueado si la piedra está `Entregada` (`403`) o si el lote/OT están cerrados o anulados (`400`).
+  - Nuevo endpoint `PUT /piedras/{id}/estado` exclusivo de `Administrador`: sobrescribe directamente el registro actual de `HistorialEstadoPiedra` (peso, medidas, foto, notas, proceso, ubicación, tallador, plan de corte), validando siempre `RN-01` (`suma_lote <= lote.peso_total_ct`) y `peso_ct <= peso_fase_anterior` fuera de `Ingreso` (recalibrando la referencia cuando se edita `Ingreso`).
+- **Frontend (`frontend/src/components/StoneViewer.jsx`)**:
+  - Para `Administrador` en piedras en proceso, al consultar pestañas de estados anteriores se muestra el botón **"Volver a {estado} y habilitar edición"**, y en el estado vigente guardado se habilita **"Habilitar edición (Admin)"** / **"Guardar Corrección: {estado}"**.
+- **Documentación y Tests (`docs/BUSINESS_RULES.md`, `docs/adr/ADR-010-*.md`, `test_business_invariants.py`, `StoneViewer.test.jsx`)**:
+  - Documentada `RN-15` y `ADR-010`; agregados tests de regresión backend (`test_rn15_admin_revert_and_direct_edit`) y frontend.
+
 ### Added / Changed (CR-2026-014 — Corrección de Carga de Imágenes, EXIF, Backup y Captura Directa con Cámara)
 - **Infraestructura, Proxy y Backend (`frontend/nginx.conf`, `frontend/vite.config.js`, `backend/app/main.py`)**:
   - Configurado `client_max_body_size 15M;` y proxy `location /uploads/` en `frontend/nginx.conf` (además de proxy `/uploads` en `vite.config.js`), resolviendo el error `413` / conexión al subir fotos grandes y la visualización de imágenes WebP en Docker.

@@ -21,6 +21,7 @@ from app.schemas.base import (
     HistorialEstadoResponse,
     PiedraDetailResponse,
     PiedraEstadoUpdate,
+    PiedraRevertirRequest,
     PiedraSplitRequest,
     PiedraSplitResponse,
     PlanCorteUpdate,
@@ -31,6 +32,50 @@ from app.utils.security import generate_qr_token, verify_qr_token
 router = APIRouter(prefix="/piedras", tags=["piedras"])
 
 WORKSHOP_ROLES = (RolPersona.Administrador, RolPersona.Operador, RolPersona.Tallador)
+ESTADOS_ORDEN = [
+    EstadoPiedra.Ingreso,
+    EstadoPiedra.Desbaste,
+    EstadoPiedra.Tallado,
+    EstadoPiedra.Entregado,
+]
+
+
+def require_admin_role(current_user) -> None:
+    if current_user.rol != RolPersona.Administrador:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el rol Administrador puede realizar esta acción.",
+        )
+
+
+def _validate_lote_y_ot_abiertos(db: Session, piedra: Piedra) -> Optional[Lote]:
+    lote = db.query(Lote).filter(Lote.id == piedra.lote_id).first()
+    if lote and lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede modificar una piedra de un lote anulado")
+    if lote and lote.estado_granel == "Entregado":
+        raise HTTPException(status_code=400, detail="No se puede modificar una piedra de un lote ya entregado")
+    if lote and lote.orden_trabajo_id:
+        ot = db.query(OrdenTrabajo).filter(OrdenTrabajo.id == lote.orden_trabajo_id).first()
+        if ot and ot.estado != EstadoOrdenTrabajo.Abierta:
+            raise HTTPException(status_code=400, detail="No se puede modificar una piedra de una OT cerrada o anulada")
+    return lote
+
+
+def _validate_lote_weight_limit(db: Session, lote: Optional[Lote], piedra_id: str, peso_ct: float) -> None:
+    if not lote:
+        return
+    suma_otros = 0.0
+    for otra_piedra in lote.piedras:
+        if otra_piedra.id != piedra_id:
+            otra_hist = get_latest_historial(db, otra_piedra.id)
+            if otra_hist and otra_hist.peso_ct is not None:
+                suma_otros += otra_hist.peso_ct
+
+    if round(suma_otros + peso_ct, 4) > round(lote.peso_total_ct, 4):
+        raise HTTPException(
+            status_code=400,
+            detail=f"La suma de los pesos ({round(suma_otros + peso_ct, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)",
+        )
 
 
 def require_workshop_role(current_user) -> None:
@@ -164,19 +209,7 @@ def update_piedra_estado(
                     detail=f"El peso no puede aumentar respecto al último peso registrado ({latest_hist.peso_ct} ct)",
                 )
 
-        if lote:
-            suma_otros = 0.0
-            for otra_piedra in lote.piedras:
-                if otra_piedra.id != id:
-                    otra_hist = get_latest_historial(db, otra_piedra.id)
-                    if otra_hist and otra_hist.peso_ct is not None:
-                        suma_otros += otra_hist.peso_ct
-
-            if round(suma_otros + data.peso_ct, 4) > round(lote.peso_total_ct, 4):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"La suma de los pesos ({round(suma_otros + data.peso_ct, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)",
-                )
+        _validate_lote_weight_limit(db, lote, id, data.peso_ct)
 
     # RN-04: "Desbaste" hereda "plan_corte" de Ingreso si no se provee
     plan_corte = data.plan_corte
@@ -215,6 +248,153 @@ def update_piedra_estado(
     db.refresh(nuevo_historial)
 
     return filter_fields_for_role("HistorialEstadoPiedra", nuevo_historial, current_user.rol)
+
+
+@router.post("/{id}/revertir")
+def revertir_piedra_estado(
+    id: str,
+    data: PiedraRevertirRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_admin_role(current_user)
+
+    piedra = db.query(Piedra).filter(Piedra.id == id).first()
+    if not piedra:
+        raise HTTPException(status_code=404, detail="Piedra no encontrada")
+
+    if piedra.estado_actual == EstadoPiedra.Entregado:
+        raise HTTPException(status_code=403, detail="No se puede revertir el estado de una piedra Entregada")
+
+    _validate_lote_y_ot_abiertos(db, piedra)
+
+    idx_actual = ESTADOS_ORDEN.index(piedra.estado_actual)
+    idx_destino = ESTADOS_ORDEN.index(data.estado_destino)
+    if idx_destino >= idx_actual:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se puede revertir a un estado estrictamente anterior al estado actual",
+        )
+
+    estados_posteriores = ESTADOS_ORDEN[idx_destino + 1 :]
+    (
+        db.query(HistorialEstadoPiedra)
+        .filter(
+            HistorialEstadoPiedra.piedra_id == id,
+            HistorialEstadoPiedra.estado_registrado.in_(estados_posteriores),
+        )
+        .delete(synchronize_session=False)
+    )
+
+    piedra.estado_actual = data.estado_destino
+    db.commit()
+    db.refresh(piedra)
+
+    return {"id": piedra.id, "estado_actual": piedra.estado_actual}
+
+
+@router.put("/{id}/estado", response_model=HistorialEstadoResponse)
+def edit_piedra_estado_actual(
+    id: str,
+    data: PiedraEstadoUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_admin_role(current_user)
+
+    piedra = db.query(Piedra).filter(Piedra.id == id).first()
+    if not piedra:
+        raise HTTPException(status_code=404, detail="Piedra no encontrada")
+
+    if piedra.estado_actual == EstadoPiedra.Entregado:
+        raise HTTPException(status_code=403, detail="No se puede editar una piedra Entregada")
+
+    lote = _validate_lote_y_ot_abiertos(db, piedra)
+
+    if data.estado != piedra.estado_actual:
+        raise HTTPException(
+            status_code=400,
+            detail="La edición directa solo aplica al estado actual de la piedra",
+        )
+
+    if data.peso_ct is not None:
+        if data.estado != EstadoPiedra.Ingreso:
+            idx_actual = ESTADOS_ORDEN.index(data.estado)
+            estados_anteriores = ESTADOS_ORDEN[:idx_actual]
+            prev_hist = (
+                db.query(HistorialEstadoPiedra)
+                .filter(
+                    HistorialEstadoPiedra.piedra_id == id,
+                    HistorialEstadoPiedra.estado_registrado.in_(estados_anteriores),
+                    HistorialEstadoPiedra.peso_ct.isnot(None),
+                )
+                .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
+                .first()
+            )
+            if prev_hist and prev_hist.peso_ct is not None:
+                if round(data.peso_ct, 4) > round(prev_hist.peso_ct, 4):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"El peso no puede superar el registrado en {prev_hist.estado_registrado.value} ({prev_hist.peso_ct} ct)",
+                    )
+
+        _validate_lote_weight_limit(db, lote, id, data.peso_ct)
+
+    plan_corte = data.plan_corte
+    if data.estado == EstadoPiedra.Desbaste and not plan_corte:
+        ingreso_hist = (
+            db.query(HistorialEstadoPiedra)
+            .filter(
+                HistorialEstadoPiedra.piedra_id == id,
+                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+            )
+            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+            .first()
+        )
+        if ingreso_hist:
+            plan_corte = ingreso_hist.plan_corte
+
+    hist = (
+        db.query(HistorialEstadoPiedra)
+        .filter(
+            HistorialEstadoPiedra.piedra_id == id,
+            HistorialEstadoPiedra.estado_registrado == data.estado,
+        )
+        .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
+        .first()
+    )
+
+    if hist:
+        hist.peso_ct = data.peso_ct
+        hist.longitud_mm = data.longitud_mm
+        hist.ancho_mm = data.ancho_mm
+        hist.profundo_mm = data.profundo_mm
+        hist.plan_corte = plan_corte
+        hist.proceso_id = data.proceso_id
+        hist.ubicacion_id = data.ubicacion_id
+        hist.tallador_id = data.tallador_id
+        hist.foto_url = data.foto_url
+        hist.notas = data.notas
+    else:
+        hist = HistorialEstadoPiedra(
+            piedra_id=id,
+            estado_registrado=data.estado,
+            peso_ct=data.peso_ct,
+            longitud_mm=data.longitud_mm,
+            ancho_mm=data.ancho_mm,
+            profundo_mm=data.profundo_mm,
+            plan_corte=plan_corte,
+            proceso_id=data.proceso_id,
+            ubicacion_id=data.ubicacion_id,
+            tallador_id=data.tallador_id,
+            foto_url=data.foto_url,
+            notas=data.notas,
+        )
+        db.add(hist)
+
+    db.commit()
+    db.refresh(hist)
+    return filter_fields_for_role("HistorialEstadoPiedra", hist, current_user.rol)
 
 
 @router.get("/{id}/detalle", response_model=PiedraDetailResponse)

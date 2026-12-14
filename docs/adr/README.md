@@ -13,5 +13,6 @@
 | [ADR-007](./ADR-007-entregas-parciales-lote-y-facturacion-por-lote.md) | Entregas Parciales por Lote, Acta Recibido a Satisfacción y Facturación por Ítem | Aceptado | 2026-11-30 |
 | [ADR-008](./ADR-008-ingreso-granel-conteo-estimado.md) | Ingreso de Lotes a Granel por Conteo Estimado | Aceptado | 2026-12-01 |
 | [ADR-009](./ADR-009-aprovechamiento-recortes-y-splitting.md) | Aprovechamiento de Recortes (*Splitting*) y Entregas Extra en Lotes `Fina` y `Comercial` | Aceptado | 2026-12-02 |
+| [ADR-010](./ADR-010-reversion-y-edicion-estado-piedra-admin.md) | Reversión a Estado Anterior y Edición Directa de Piedra por Administrador (`CR-2026-015`) | Aceptado | 2026-12-14 |
 
-> Para el catálogo completo de reglas de negocio e invariantes (`RN-01` a `RN-14`), consultar [`docs/BUSINESS_RULES.md`](../BUSINESS_RULES.md).
+> Para el catálogo completo de reglas de negocio e invariantes (`RN-01` a `RN-15`), consultar [`docs/BUSINESS_RULES.md`](../BUSINESS_RULES.md).

@@ -1,6 +1,6 @@
 # Reglas de Negocio y Modelo de Dominio — Tracker System
 
-Este documento define el modelo de datos, las invariantes de dominio (`RN-01` a `RN-14`), los flujos operativos críticos y la hoja de ruta evolutiva del sistema **Tracker System** para la trazabilidad de esmeraldas y piedras preciosas.
+Este documento define el modelo de datos, las invariantes de dominio (`RN-01` a `RN-15`), los flujos operativos críticos y la hoja de ruta evolutiva del sistema **Tracker System** para la trazabilidad de esmeraldas y piedras preciosas.
 
 > **Fuente de verdad técnica**: [`backend/app/models.py`](../backend/app/models.py), [`backend/app/schemas/base.py`](../backend/app/schemas/base.py), [`backend/app/routers/`](../backend/app/routers/), [`backend/app/auth.py`](../backend/app/auth.py) y [`backend/app/utils/security.py`](../backend/app/utils/security.py).
 
@@ -180,7 +180,7 @@ erDiagram
 
 ---
 
-## 2. Catálogo de Reglas de Negocio e Invariantes (`RN-01` a `RN-14`)
+## 2. Catálogo de Reglas de Negocio e Invariantes (`RN-01` a `RN-15`)
 
 | Código | Regla / Invariante | Implementación y Validación Exacta |
 | :--- | :--- | :--- |
@@ -198,6 +198,7 @@ erDiagram
 | **RN-12** | **Notas editables en `EnProceso`, foto WebP opcional en lote y última nota** | Un `Lote` acepta `foto_url` (WebP vía `/upload/`) opcional en recepción o en cualquier estado no anulado. Las notas de proceso (`POST /lotes/{id}/notas` y `PUT /lotes/{id}/notas/{nota_id}`) son editables únicamente mientras el lote está en `Recibido` o `EnProceso` y la nota no pertenece a una entrega (`entrega_id is None`); las notas generadas por una entrega (`EntregaLote`) son inmutables. Tanto `LoteDetailResponse` como `OrdenLoteSummary` exponen `ultima_nota`, priorizando la nota más reciente (la de la última entrega si ya hubo entregas). |
 | **RN-13** | **Ingreso a granel por conteo estimado (`Estimado`)** | Exclusivo para lotes a granel (`Comercial_A/B/C`; HTTP `422` en `Fina`). En `LoteCreate`, con `modo_conteo == Estimado`, se exige `0 < peso_piedra_muestra_ct <= peso_total_ct` y el backend calcula `cantidad_piedras = max(1, floor(peso_total_ct / peso_piedra_muestra_ct))`. `modo_conteo` es inmutable tras la creación. En `POST /lotes/{id}/entregas` y `PATCH /lotes/{id}/estado`, los lotes `Estimado` permiten entregar más o menos piedras que la estimación, requieren cierre manual (`cerrar_lote == True`) y no exigen `motivo_discrepancia`, manteniendo siempre `quilates_entregados <= peso_total_ct`. En `PUT /ordenes/{id}/cerrar`, si la OT incluye lotes activos `Estimado`, `piedras_entregadas` puede superar `piedras_recibidas` manteniendo `quilates_entregados <= quilates_recibidos`. |
 | **RN-14** | **Aprovechamiento de Recortes (*Splitting* en `Fina` y entregas extra en `Comercial`)** | **(1) `Fina` (`POST /piedras/{id}/split`):** La piedra madre conserva su código original con peso reducido post-corte y los recortes nacen como nuevos registros `Piedra` (`{madre_id}R1`, `R2`, ..., o recursivo `...R1R1` sin guion antes de `R`) con `piedra_padre_id` y `qr_token` HMAC-SHA256 propio; se exige `peso_post_corte + sum(recortes) <= peso_pre_corte` (`HTTP 400`), `madre != Entregado` (`403`), lote activo no entregado y nota obligatoria (`422`), activando `lote.aprovechamiento_recortes = True`. **(2) `Comercial_*`:** Puede activarse en proceso (`POST /lotes/{id}/recortes`, por `Administrador`/`Operador`/`Tallador`) o directamente en entrega (`POST /lotes/{id}/entregas`, por `Administrador`/`Operador`), permitiendo superar `cantidad_piedras` mientras `quilates_entregados <= peso_total_ct` y evitando el auto-cierre prematuro en entregas parciales. **(3) Evidencia interna aislada:** La nota obligatoria y la foto WebP opcional (`/uploads/*.webp`) se almacenan en `RegistroRecorteLote` (`none` para `Cliente`/`Portador`) y permanecen **ocultas del Acta impresa** `"Recibido a Satisfacción"`. |
+| **RN-15** | **Reversión y edición directa de estado en `Piedra` por `Administrador` (`CR-2026-015`)** | Exclusivo de `Administrador` (`HTTP 403` para otros roles). Bloqueado si `piedra.estado_actual == Entregado` (`403`), si `lote.is_active == 0` o `lote.estado_granel == "Entregado"` (`400`), o si la OT asociada tiene `estado != Abierta` (`400`). `POST /piedras/{id}/revertir` exige `estado_destino < estado_actual`, elimina las filas de `HistorialEstadoPiedra` posteriores a `estado_destino` y actualiza `piedra.estado_actual = estado_destino`. `PUT /piedras/{id}/estado` exige `data.estado == piedra.estado_actual`, sobrescribe directamente el registro actual de `HistorialEstadoPiedra` (medidas, `peso_ct`, `foto_url`, `notas`, `proceso_id`, `ubicacion_id`, `tallador_id`, `plan_corte`), valida siempre `RN-01` (`suma_lote <= lote.peso_total_ct`) y, si el estado no es `Ingreso`, mantiene `peso_ct <= peso_fase_anterior` (en `Ingreso` recalibra el peso inicial). |
 
 ---
 
