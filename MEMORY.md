@@ -13,6 +13,9 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-016 — Dossier de Trazabilidad Interactivo para Piedras Finas (Dec 2026)**:
+  - Added Admin-only `GET /piedras/{id}/dossier` (`backend/app/routers/piedras.py`, `PiedraDossierResponse` in `schemas/base.py`) restricted to `Fina` stones in `Tallado` or `Entregado` state, computing root crystal weight, stage weights, `rendimiento_talla_pct`, `perdida_talla_pct`, `participacion_cristal_pct`, dimensions, and stage photos.
+  - Added `DossierViewer.jsx` (`/trazabilidad/:id/dossier`), `dossierTemplate.js`, and Admin-only entry button in `StoneViewer.jsx`, providing an interactive 4-page A4 editor (`contentEditable` text/numbers, photo upload/zoom/pan/fit, PDF print, and standalone `.htm` download).
 - **CR-2026-014 — Corrección de Carga de Imágenes, EXIF y Captura Directa con Cámara (Dec 2026)**:
   - Fixed Nginx `413` upload connection failures (`client_max_body_size 15M;`) and added `/uploads/` proxy in `frontend/nginx.conf` + `frontend/vite.config.js`.
   - Applied `ImageOps.exif_transpose(img)` in `backend/app/main.py` (`POST /upload/image`) so mobile portrait photos retain upright orientation.

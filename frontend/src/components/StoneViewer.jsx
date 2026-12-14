@@ -494,6 +494,15 @@ export default function StoneViewer() {
               Ver Lote ({detalle.lote_id})
             </button>
           )}
+          {isAdmin && (estadoActualPiedra === 'Tallado' || estadoActualPiedra === 'Entregado') && (
+            <button
+              type="button"
+              onClick={() => navigate(`/trazabilidad/${piedraId}/dossier`)}
+              className="text-sm px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg cursor-pointer"
+            >
+              Generar Dossier de Trazabilidad
+            </button>
+          )}
           {canSplitStone && (
             <button
               type="button"

@@ -1,0 +1,160 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import DossierViewer from './DossierViewer';
+import StoneViewer from './StoneViewer';
+import * as api from '../utils/api';
+import { useAuthStore } from '../store/useAuthStore';
+import { useStoneStore } from '../store/useStoneStore';
+
+vi.mock('./DynamicActorSelect', () => ({
+  default: ({ label }) => <div>{label}</div>,
+}));
+
+const MOCK_DOSSIER = {
+  piedra_id: 'TRZ-2026-902-001R1',
+  lote_id: 'TRZ-2026-902',
+  orden_trabajo_id: 'OT-2026-010',
+  tipo_piedra: 'Esmeralda',
+  calidad: 'Fina',
+  estado_actual: 'Tallado',
+  es_recorte: true,
+  piedra_padre_id: 'TRZ-2026-902-001',
+  cliente_nombre: 'Cliente Dossier',
+  tallador_nombre: 'Maestro Tallador',
+  plan_corte: 'Talla Esmeralda',
+  cristal_original_ct: 32.0,
+  peso_ingreso_ct: 7.7,
+  peso_desbaste_ct: 7.7,
+  peso_tallado_ct: 5.7,
+  peso_entregado_ct: null,
+  rendimiento_talla_pct: 74.03,
+  perdida_talla_pct: 25.97,
+  participacion_cristal_pct: 17.81,
+  perdida_total_pct: 82.19,
+  dimensiones: { longitud_mm: 11.2, ancho_mm: 9.4, profundo_mm: 6.1 },
+  notas: { Ingreso: 'Bruto', Desbaste: 'Preforma', Tallado: 'Facetado', Entregado: null },
+  fechas: {},
+  fotos: {
+    lote_foto_url: '/uploads/lote.webp',
+    ingreso_foto_url: '/uploads/ing.webp',
+    desbaste_foto_url: '/uploads/desb.webp',
+    tallado_foto_url: '/uploads/tall.webp',
+    entregado_foto_url: null,
+    recorte_foto_url: '/uploads/rec.webp',
+  },
+};
+
+describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useAuthStore.setState({ token: 'tok', user: { username: 'admin', rol: 'Administrador' }, isAdmin: true });
+    useStoneStore.setState({ estadosHistorial: [] });
+  });
+
+  it('renders 4 A4 pages with calculated weights, percentages, editable fields, and print/export actions for Admin', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => MOCK_DOSSIER,
+    });
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1/dossier']}>
+        <Routes>
+          <Route path="/trazabilidad/:id/dossier" element={<DossierViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/ETAPA 01 \| ESTADO NATURAL/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/ETAPA 02 \| RECORTE Y DESBASTE/i)).toBeInTheDocument();
+    expect(screen.getByText(/EVOLUCIÓN DE PESOS/i)).toBeInTheDocument();
+    expect(screen.getByText(/ETAPA 04 \| TALLA CON TRATAMIENTO/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/32,00 ct/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/7,70 ct/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/5,70 ct/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/74,03 %/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/25,97 %/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/17,81 %/i).length).toBeGreaterThan(0);
+
+    // Verify editable text elements exist
+    const editableElements = document.querySelectorAll('[contenteditable="true"]');
+    expect(editableElements.length).toBeGreaterThan(10);
+
+    // Verify Print button triggers window.print
+    fireEvent.click(screen.getByRole('button', { name: /Imprimir \/ Guardar PDF/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Descargar \.htm/i })).toBeInTheDocument();
+  });
+
+  it('denies access to non-Administrador users without calling dossier endpoint', async () => {
+    useAuthStore.setState({ token: 'tok', user: { username: 'op', rol: 'Operador' }, isAdmin: false });
+    const fetchSpy = vi.spyOn(api, 'fetchAuth');
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1/dossier']}>
+        <Routes>
+          <Route path="/trazabilidad/:id/dossier" element={<DossierViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Acceso restringido a Administradores/i)).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows Generar Dossier button in StoneViewer only for Admin when stone is Tallado or Entregado', async () => {
+    vi.spyOn(api, 'fetchAuth').mockImplementation(async (url) => {
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-902-001R1',
+            lote_id: 'TRZ-2026-902',
+            estado_actual: 'Tallado',
+            peso_ct: 5.7,
+            recortes: [],
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 1, estado_registrado: 'Ingreso', peso_ct: 7.7, fecha_actualizacion: '2026-11-27T10:00:00Z' },
+            { id: 2, estado_registrado: 'Desbaste', peso_ct: 7.7, fecha_actualizacion: '2026-11-27T11:00:00Z' },
+            { id: 3, estado_registrado: 'Tallado', peso_ct: 5.7, fecha_actualizacion: '2026-11-27T12:00:00Z' },
+          ],
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Generar Dossier de Trazabilidad/i })).toBeInTheDocument();
+    });
+
+    // Operador should NOT see the button
+    useAuthStore.setState({ token: 'tok', user: { username: 'op', rol: 'Operador' }, isAdmin: false });
+    rerender(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('button', { name: /Generar Dossier de Trazabilidad/i })).not.toBeInTheDocument();
+  });
+});

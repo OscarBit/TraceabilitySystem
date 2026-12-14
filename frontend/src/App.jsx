@@ -1,6 +1,7 @@
 import React from 'react';
 import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import StoneViewer from './components/StoneViewer';
+import DossierViewer from './components/DossierViewer';
 import LoteViewer from './components/LoteViewer';
 import DashboardViewer from './components/DashboardViewer';
 import OrdenTrabajoList from './components/OrdenTrabajoList';
@@ -61,6 +62,7 @@ function App() {
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/recepcion" element={<ProtectedRoute><Recepcion /></ProtectedRoute>} />
           <Route path="/trazabilidad/:id" element={<ProtectedRoute><div className="w-full max-w-4xl"><StoneViewer /></div></ProtectedRoute>} />
+          <Route path="/trazabilidad/:id/dossier" element={<ProtectedRoute><div className="w-full"><DossierViewer /></div></ProtectedRoute>} />
           <Route path="/lotes/:id" element={<ProtectedRoute><div className="w-full max-w-6xl"><LoteViewer /></div></ProtectedRoute>} />
           <Route path="/ordenes" element={<ProtectedRoute><div className="w-full max-w-6xl"><OrdenTrabajoList /></div></ProtectedRoute>} />
           <Route path="/ordenes/:id" element={<ProtectedRoute><div className="w-full max-w-6xl"><OrdenTrabajoViewer /></div></ProtectedRoute>} />

@@ -319,6 +319,50 @@ class PiedraRevertirRequest(BaseModel):
     estado_destino: EstadoPiedra
 
 
+class DossierFotosResponse(BaseModel):
+    lote_foto_url: Optional[str] = None
+    ingreso_foto_url: Optional[str] = None
+    desbaste_foto_url: Optional[str] = None
+    tallado_foto_url: Optional[str] = None
+    entregado_foto_url: Optional[str] = None
+    recorte_foto_url: Optional[str] = None
+
+
+class DossierDimensionesResponse(BaseModel):
+    longitud_mm: Optional[float] = None
+    ancho_mm: Optional[float] = None
+    profundo_mm: Optional[float] = None
+
+
+class PiedraDossierResponse(BaseModel):
+    piedra_id: str
+    lote_id: str
+    orden_trabajo_id: Optional[str] = None
+    tipo_piedra: str
+    calidad: str
+    estado_actual: str
+    es_recorte: bool = False
+    piedra_padre_id: Optional[str] = None
+    cliente_nombre: Optional[str] = None
+    tallador_nombre: Optional[str] = None
+    plan_corte: Optional[str] = None
+    cristal_original_ct: Optional[float] = None
+    peso_ingreso_ct: Optional[float] = None
+    peso_desbaste_ct: Optional[float] = None
+    peso_tallado_ct: Optional[float] = None
+    peso_entregado_ct: Optional[float] = None
+    rendimiento_talla_pct: Optional[float] = None
+    perdida_talla_pct: Optional[float] = None
+    participacion_cristal_pct: Optional[float] = None
+    perdida_total_pct: Optional[float] = None
+    dimensiones: DossierDimensionesResponse
+    notas: dict[str, Optional[str]] = {}
+    fechas: dict[str, Optional[datetime]] = {}
+    fotos: DossierFotosResponse
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class PiedraRecorteInput(BaseModel):
     peso_ct: float = Field(..., gt=0)
     longitud_mm: Optional[float] = Field(default=None, gt=0)

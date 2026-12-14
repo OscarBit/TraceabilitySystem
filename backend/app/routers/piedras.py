@@ -18,8 +18,11 @@ from app.models import (
     RolPersona,
 )
 from app.schemas.base import (
+    DossierDimensionesResponse,
+    DossierFotosResponse,
     HistorialEstadoResponse,
     PiedraDetailResponse,
+    PiedraDossierResponse,
     PiedraEstadoUpdate,
     PiedraRevertirRequest,
     PiedraSplitRequest,
@@ -428,6 +431,175 @@ def get_piedra_detalle(
         "lote_is_active": lote.is_active if lote else None,
     }
     return filter_fields_for_role("Piedra", payload, current_user.rol)
+
+
+def _calc_pct(part: Optional[float], whole: Optional[float]) -> Optional[float]:
+    if part is None or whole is None or whole <= 0:
+        return None
+    return round((part / whole) * 100, 2)
+
+
+def _calc_loss_pct(part: Optional[float], whole: Optional[float]) -> Optional[float]:
+    if part is None or whole is None or whole <= 0:
+        return None
+    return round(((whole - part) / whole) * 100, 2)
+
+
+def _find_root_piedra(db: Session, piedra: Piedra) -> Piedra:
+    current = piedra
+    visited = {current.id}
+    while current.piedra_padre_id:
+        if current.piedra_padre_id in visited:
+            break
+        parent = db.query(Piedra).filter(Piedra.id == current.piedra_padre_id).first()
+        if not parent:
+            break
+        visited.add(parent.id)
+        current = parent
+    return current
+
+
+@router.get("/{id}/dossier", response_model=PiedraDossierResponse)
+def get_piedra_dossier(
+    id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_admin_role(current_user)
+
+    piedra = db.query(Piedra).filter(Piedra.id == id).first()
+    if not piedra:
+        raise HTTPException(status_code=404, detail="Piedra no encontrada")
+
+    lote = piedra.lote
+    if not lote or lote.calidad != CalidadLote.Fina:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El Dossier de Trazabilidad aplica únicamente para piedras finas.",
+        )
+
+    if piedra.estado_actual not in (EstadoPiedra.Tallado, EstadoPiedra.Entregado):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El Dossier solo se genera cuando la piedra fina ha alcanzado el estado Tallado o Entregado.",
+        )
+
+    historial = (
+        db.query(HistorialEstadoPiedra)
+        .filter(HistorialEstadoPiedra.piedra_id == piedra.id)
+        .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+        .all()
+    )
+
+    # Latest record per phase
+    by_estado: dict[EstadoPiedra, HistorialEstadoPiedra] = {}
+    for item in historial:
+        by_estado[item.estado_registrado] = item
+
+    ing = by_estado.get(EstadoPiedra.Ingreso)
+    desb = by_estado.get(EstadoPiedra.Desbaste)
+    tall = by_estado.get(EstadoPiedra.Tallado)
+    ent = by_estado.get(EstadoPiedra.Entregado)
+
+    root_piedra = _find_root_piedra(db, piedra)
+    root_ing = (
+        db.query(HistorialEstadoPiedra)
+        .filter(
+            HistorialEstadoPiedra.piedra_id == root_piedra.id,
+            HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+        )
+        .order_by(HistorialEstadoPiedra.id.asc())
+        .first()
+    )
+    cristal_original_ct = (
+        root_ing.peso_ct
+        if root_ing and root_ing.peso_ct is not None
+        else lote.peso_total_ct
+    )
+
+    peso_ingreso = ing.peso_ct if ing else None
+    peso_desbaste = desb.peso_ct if desb else None
+    peso_tallado = tall.peso_ct if tall else None
+    peso_entregado = ent.peso_ct if ent else None
+
+    # Base para rendimiento de talla: Desbaste (o Ingreso si no hubo peso en Desbaste)
+    base_talla = peso_desbaste if peso_desbaste is not None else peso_ingreso
+
+    latest_dim_source = ent or tall or desb or ing
+    tallador_rec = tall or desb
+    tallador_nombre = (
+        tallador_rec.tallador.nombre
+        if tallador_rec and tallador_rec.tallador
+        else None
+    )
+
+    recorte_reg = None
+    if piedra.piedra_padre_id:
+        recorte_reg = (
+            db.query(RegistroRecorteLote)
+            .filter(
+                RegistroRecorteLote.lote_id == lote.id,
+                RegistroRecorteLote.piedra_madre_id == piedra.piedra_padre_id,
+            )
+            .order_by(RegistroRecorteLote.id.desc())
+            .first()
+        )
+
+    ingreso_foto = (
+        root_ing.foto_url
+        if piedra.piedra_padre_id and root_ing and root_ing.foto_url
+        else (ing.foto_url if ing else None)
+    )
+
+    return PiedraDossierResponse(
+        piedra_id=piedra.id,
+        lote_id=lote.id,
+        orden_trabajo_id=lote.orden_trabajo_id,
+        tipo_piedra=lote.tipo_piedra,
+        calidad=lote.calidad.value,
+        estado_actual=piedra.estado_actual.value,
+        es_recorte=bool(piedra.piedra_padre_id),
+        piedra_padre_id=piedra.piedra_padre_id,
+        cliente_nombre=lote.cliente.nombre if lote.cliente else None,
+        tallador_nombre=tallador_nombre,
+        plan_corte=(tall.plan_corte if tall and tall.plan_corte else None)
+        or (desb.plan_corte if desb and desb.plan_corte else None)
+        or (ing.plan_corte if ing else None),
+        cristal_original_ct=cristal_original_ct,
+        peso_ingreso_ct=peso_ingreso,
+        peso_desbaste_ct=peso_desbaste,
+        peso_tallado_ct=peso_tallado,
+        peso_entregado_ct=peso_entregado,
+        rendimiento_talla_pct=_calc_pct(peso_tallado, base_talla),
+        perdida_talla_pct=_calc_loss_pct(peso_tallado, base_talla),
+        participacion_cristal_pct=_calc_pct(peso_tallado, cristal_original_ct),
+        perdida_total_pct=_calc_loss_pct(peso_tallado, cristal_original_ct),
+        dimensiones=DossierDimensionesResponse(
+            longitud_mm=latest_dim_source.longitud_mm if latest_dim_source else None,
+            ancho_mm=latest_dim_source.ancho_mm if latest_dim_source else None,
+            profundo_mm=latest_dim_source.profundo_mm if latest_dim_source else None,
+        ),
+        notas={
+            "Ingreso": ing.notas if ing else None,
+            "Desbaste": desb.notas if desb else None,
+            "Tallado": tall.notas if tall else None,
+            "Entregado": ent.notas if ent else None,
+        },
+        fechas={
+            "Ingreso": ing.fecha_actualizacion if ing else None,
+            "Desbaste": desb.fecha_actualizacion if desb else None,
+            "Tallado": tall.fecha_actualizacion if tall else None,
+            "Entregado": ent.fecha_actualizacion if ent else None,
+        },
+        fotos=DossierFotosResponse(
+            lote_foto_url=lote.foto_url,
+            ingreso_foto_url=ingreso_foto or lote.foto_url,
+            desbaste_foto_url=desb.foto_url if desb else None,
+            tallado_foto_url=tall.foto_url if tall else None,
+            entregado_foto_url=ent.foto_url if ent else None,
+            recorte_foto_url=recorte_reg.foto_url if recorte_reg else None,
+        ),
+    )
 
 
 @router.get("/{id}/historial", response_model=list[HistorialEstadoResponse])

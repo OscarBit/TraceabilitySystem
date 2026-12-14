@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-016 — Dossier de Trazabilidad Interactivo para Piedras Finas)
+- **Backend (`backend/app/routers/piedras.py`, `backend/app/schemas/base.py`)**:
+  - Nuevo endpoint `GET /piedras/{id}/dossier` exclusivo de `Administrador` (`403` otros roles), habilitado únicamente para lotes `Fina` cuando la piedra alcanzó el estado `Tallado` o `Entregado` (`400` en estados previos o lotes comerciales).
+  - Calcula automáticamente el peso del cristal original (rastreando la piedra madre raíz en recortes), pesos por etapa (`Ingreso`, `Desbaste`, `Tallado`, `Entregado`), rendimiento de talla (`%`), pérdida de talla (`%`), participación en el cristal (`%`), dimensiones, notas y URLs de fotografías por etapa.
+- **Frontend (`frontend/src/components/DossierViewer.jsx`, `frontend/src/utils/dossierTemplate.js`, `frontend/src/components/StoneViewer.jsx`, `frontend/src/App.jsx`)**:
+  - Nueva ruta `/trazabilidad/:id/dossier` y botón **"Generar Dossier de Trazabilidad"** en `StoneViewer` (exclusivo para `Administrador` en piedras `Tallado` o `Entregado`).
+  - Plantilla A4 de 4 páginas basada en el Dossier de Trazabilidad (`Esmeraldas MZ`), con edición directa en navegador (`contentEditable`) de todo texto y número, controles interactivos de fotografía (subir/reemplazar, zoom, encuadre/arrastre, modo `Cover`/`Contain`), impresión nativa a PDF (páginas 1–4) y exportación a archivo `.htm` independiente.
+
 ### Added / Changed (CR-2026-015 / ADR-010 — Reversión a Estado Anterior y Edición Directa de Piedra por Administrador)
 - **Backend (`backend/app/routers/piedras.py`, `backend/app/schemas/base.py`, `RN-15`)**:
   - Nuevo endpoint `POST /piedras/{id}/revertir` exclusivo de `Administrador` (`403` otros roles): permite devolver una piedra en proceso (`Desbaste`/`Tallado`) a un estado estrictamente anterior (`Ingreso`/`Desbaste`), eliminando los registros de `HistorialEstadoPiedra` posteriores y actualizando `estado_actual`. Bloqueado si la piedra está `Entregada` (`403`) o si el lote/OT están cerrados o anulados (`400`).
