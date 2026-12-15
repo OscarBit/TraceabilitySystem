@@ -298,4 +298,81 @@ describe('LoteViewer component (CR-2026-001)', () => {
     expect(screen.getByRole('button', { name: /Registrar recorte en lote/i })).toBeInTheDocument();
     expect(screen.queryByText('Registrar Entrega Parcial o Total')).not.toBeInTheDocument();
   });
+
+  it('renders and prints Formato Esmeralda Fina for Operador and persists scheduling/approval dates', async () => {
+    const finaLote = {
+      ...baseLote,
+      id: 'TRZ-2026-099',
+      calidad: 'Fina',
+      cliente_nombre: 'Joyería Central',
+      responsable_nombre: 'Operador Recepción',
+      orden_trabajo_id: 'OT-2026-050',
+      orden_fecha_recepcion: '2026-12-14T10:00:00Z',
+      piedras: [
+        { id: 'TRZ-2026-099-001', estado_actual: 'Ingreso', peso_ct: 3.4, plan_corte: 'Talla Esmeralda', piedra_padre_id: null },
+        { id: 'TRZ-2026-099-001R1', estado_actual: 'Desbaste', peso_ct: 0.8, plan_corte: 'Gota', piedra_padre_id: 'TRZ-2026-099-001' },
+      ],
+    };
+
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url === '/lotes/TRZ-2026-099') {
+        return { ok: true, json: async () => finaLote };
+      }
+      if (url === '/lotes/TRZ-2026-099/piedras-qr') {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 'TRZ-2026-099-001', qr_token: 'qr1' },
+            { id: 'TRZ-2026-099-001R1', qr_token: 'qr2' },
+          ],
+        };
+      }
+      if (url === '/lotes/TRZ-2026-099/programacion-desbaste' && opts?.method === 'PATCH') {
+        return {
+          ok: true,
+          json: async () => ({
+            ...finaLote,
+            fecha_programada_desbaste: '2026-12-20T00:00:00Z',
+            fecha_aprobacion_talla: '2026-12-15T00:00:00Z',
+            aprobacion_talla_medio: 'Presencial',
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/lotes/TRZ-2026-099']}>
+        <Routes>
+          <Route path="/lotes/:id" element={<LoteViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const openBtn = await screen.findByRole('button', { name: /Formato Esmeralda Fina/i });
+    fireEvent.click(openBtn);
+
+    const formato = await screen.findByTestId('formato-lote-fina');
+    expect(formato).toHaveTextContent('Joyería Central');
+    expect(formato).toHaveTextContent('Operador Recepción');
+    expect(formato).toHaveTextContent('OT-2026-050');
+    expect(formato).toHaveTextContent('TRZ-2026-099-001');
+    expect(formato).toHaveTextContent('Recorte de TRZ-2026-099-001');
+    expect(formato).toHaveTextContent('presencial o por vía telefónica');
+
+    fireEvent.change(screen.getByLabelText(/Fecha Programada Desbaste/i), { target: { value: '2026-12-20' } });
+    fireEvent.change(screen.getByLabelText(/Canal de Aprobación/i), { target: { value: 'Presencial' } });
+    fireEvent.change(screen.getByLabelText(/Fecha de Aprobación/i), { target: { value: '2026-12-15' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Fechas/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/lotes/TRZ-2026-099/programacion-desbaste',
+        expect.objectContaining({ method: 'PATCH' })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Imprimir Formato/i }));
+    expect(window.print).toHaveBeenCalled();
+  });
 });

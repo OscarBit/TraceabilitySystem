@@ -13,6 +13,8 @@ export default function PhotoCaptureInput({
   compact = false,
   showPreview = true,
   allowRemove = true,
+  multiple = false,
+  onUploadMany,
   accentClass = 'bg-gray-700 hover:bg-gray-600 border-gray-600',
 }) {
   const [isUploading, setIsUploading] = useState(false);
@@ -67,11 +69,40 @@ export default function PhotoCaptureInput({
     }
   };
 
+  const handleUploadMany = async (files) => {
+    const fileList = Array.from(files || []).filter(Boolean);
+    if (fileList.length === 0) return;
+    setIsUploading(true);
+    try {
+      const uploadedUrls = [];
+      for (const file of fileList) {
+        try {
+          const url = await uploadImageFile(file);
+          if (url) {
+            uploadedUrls.push(url);
+            await onChange?.(url);
+          }
+        } catch (err) {
+          console.error(err);
+          reportError(err?.message || `Error al subir ${file.name || 'la fotografía'}`);
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        await onUploadMany?.(uploadedUrls);
+      }
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handleFileInputChange = async (e) => {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (file) {
-      await handleUpload(file);
+    if (files.length === 0) return;
+    if (multiple) {
+      await handleUploadMany(files);
+    } else {
+      await handleUpload(files[0]);
     }
   };
 
@@ -155,10 +186,11 @@ export default function PhotoCaptureInput({
           isBusy ? 'opacity-50 pointer-events-none' : ''
         }`}
       >
-        {isUploading ? 'Subiendo...' : (value ? changeLabel : uploadLabel)}
+        {isUploading ? 'Subiendo...' : (!multiple && value ? changeLabel : uploadLabel)}
         <input
           type="file"
           accept="image/*"
+          multiple={multiple}
           className="hidden"
           onChange={handleFileInputChange}
           disabled={isBusy}

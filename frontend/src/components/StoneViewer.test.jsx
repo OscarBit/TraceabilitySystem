@@ -249,4 +249,290 @@ describe('StoneViewer component', () => {
       );
     });
   });
+
+  it('enables Forma de la Talla (proceso_id) in Desbaste and syncs plan_corte on save', async () => {
+    useAuthStore.setState({
+      token: 'tok',
+      user: { username: 'operador', rol: 'Operador' },
+      isAdmin: false,
+    });
+
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url === '/procesos/') {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 1, nombre: 'Talla Esmeralda' },
+            { id: 2, nombre: 'Gota / Pera' },
+          ],
+        };
+      }
+      if (url === '/ubicaciones/') {
+        return { ok: true, json: async () => [] };
+      }
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-004-001',
+            lote_id: 'TRZ-2026-004',
+            estado_actual: 'Ingreso',
+            peso_ct: 4.0,
+            proceso_id: 1,
+            plan_corte: 'Talla Esmeralda',
+            recortes: [],
+            lote_estado: 'EnProceso',
+            lote_is_active: 1,
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              id: 1,
+              estado_registrado: 'Ingreso',
+              peso_ct: 4.0,
+              proceso_id: 1,
+              plan_corte: 'Talla Esmeralda',
+            },
+          ],
+        };
+      }
+      if (url.includes('/estado') && opts?.method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 2,
+            estado_registrado: 'Desbaste',
+            peso_ct: 3.5,
+            proceso_id: 2,
+            plan_corte: 'Gota / Pera',
+          }),
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-004-001']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const desbasteTab = await screen.findByRole('button', { name: /2\s*Desbaste/i });
+    fireEvent.click(desbasteTab);
+
+    const procesoSelect = await screen.findByLabelText(/Forma de la Talla/i);
+    expect(procesoSelect).not.toBeDisabled();
+
+    fireEvent.change(procesoSelect, { target: { name: 'proceso_id', value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Estado: Desbaste/i }));
+
+      await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/piedras/TRZ-2026-004-001/estado',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"plan_corte":"Gota / Pera"'),
+        })
+      );
+    });
+  });
+
+  it('supports multiple photo uploads per stage, individual discard of inherited/new photos, and discarding all to []', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-005-001',
+            lote_id: 'TRZ-2026-005',
+            estado_actual: 'Ingreso',
+            peso_ct: 4.0,
+            recortes: [],
+            lote_estado: 'EnProceso',
+            lote_is_active: 1,
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              id: 1,
+              estado_registrado: 'Ingreso',
+              peso_ct: 4.0,
+              foto_url: '/uploads/ing1.webp',
+              fotos_urls: ['/uploads/ing1.webp', '/uploads/ing2.webp'],
+            },
+          ],
+        };
+      }
+      if (url === '/upload/image' && opts?.method === 'POST') {
+        const file = opts.body?.get('file');
+        if (file?.name === 'bad.jpg') {
+          return { ok: false, status: 413, json: async () => ({ detail: 'Archivo demasiado grande' }) };
+        }
+        return { ok: true, json: async () => ({ url: '/uploads/desb1.webp' }) };
+      }
+      if (url.includes('/estado') && opts?.method === 'POST') {
+        const parsed = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({
+            id: 2,
+            estado_registrado: 'Desbaste',
+            peso_ct: 3.5,
+            foto_url: parsed.foto_url,
+            fotos_urls: parsed.fotos_urls,
+          }),
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-005-001']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const desbasteTab = await screen.findByRole('button', { name: /2\s*Desbaste/i });
+    fireEvent.click(desbasteTab);
+
+    // Inherited 2 photos
+    expect(await screen.findByAltText('Piedra Desbaste 1')).toBeInTheDocument();
+    expect(screen.getByAltText('Piedra Desbaste 2')).toBeInTheDocument();
+
+    // Multiple file upload with partial failure
+    const fileInput = document.querySelector('input[type="file"][multiple]');
+    expect(fileInput).toBeInTheDocument();
+    const goodFile = new File(['ok'], 'good.jpg', { type: 'image/jpeg' });
+    const badFile = new File(['bad'], 'bad.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [goodFile, badFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Piedra Desbaste 3')).toBeInTheDocument();
+    });
+
+    // Discard all 3 photos -> []
+    fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
+    expect(screen.queryByAltText(/Piedra Desbaste/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Estado: Desbaste/i }));
+
+    await waitFor(() => {
+      const postCall = fetchSpy.mock.calls.find(
+        ([u, o]) => u.includes('/estado') && o?.method === 'POST'
+      );
+      expect(postCall).toBeTruthy();
+      const body = JSON.parse(postCall[1].body);
+      expect(body.fotos_urls).toEqual([]);
+      expect(body.foto_url).toBeNull();
+    });
+  });
+
+  it('shows photo capture in Entregado before saving and enforces RN-03 read-only lock after saving Entregado', async () => {
+    let savedEntregado = false;
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-006-001',
+            lote_id: 'TRZ-2026-006',
+            estado_actual: savedEntregado ? 'Entregado' : 'Tallado',
+            peso_ct: 3.1,
+            recortes: [],
+            lote_estado: 'EnProceso',
+            lote_is_active: 1,
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 1, estado_registrado: 'Ingreso', peso_ct: 4.0 },
+            { id: 2, estado_registrado: 'Desbaste', peso_ct: 3.5 },
+            {
+              id: 3,
+              estado_registrado: 'Tallado',
+              peso_ct: 3.1,
+              foto_url: '/uploads/tall1.webp',
+              fotos_urls: ['/uploads/tall1.webp'],
+            },
+          ],
+        };
+      }
+      if (url === '/upload/image' && opts?.method === 'POST') {
+        return { ok: true, json: async () => ({ url: '/uploads/ent1.webp' }) };
+      }
+      if (url.includes('/estado') && opts?.method === 'POST') {
+        savedEntregado = true;
+        const parsed = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({
+            id: 4,
+            estado_registrado: 'Entregado',
+            peso_ct: 3.1,
+            foto_url: parsed.foto_url,
+            fotos_urls: parsed.fotos_urls,
+          }),
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-006-001']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const entregadoTab = await screen.findByRole('button', { name: /4\s*Entregado/i });
+    fireEvent.click(entregadoTab);
+
+    // Before saving Entregado: capture controls and discard button are visible
+    expect(await screen.findByText(/Subir Fotos/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Descartar fotografía 1/i })).toBeInTheDocument();
+
+    const fileInput = document.querySelector('input[type="file"][multiple]');
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['ent'], 'ent1.jpg', { type: 'image/jpeg' })] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Piedra Entregado 2')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Estado: Entregado/i }));
+
+    await waitFor(() => {
+      const postCall = fetchSpy.mock.calls.find(
+        ([u, o]) => u.includes('/estado') && o?.method === 'POST'
+      );
+      expect(postCall).toBeTruthy();
+      const body = JSON.parse(postCall[1].body);
+      expect(body.estado).toBe('Entregado');
+      expect(body.fotos_urls).toEqual(['/uploads/tall1.webp', '/uploads/ent1.webp']);
+    });
+
+    // After saving Entregado: RN-03 locks editing and photo controls
+    expect(screen.queryByText(/Subir Fotos/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Descartar fotografía/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Habilitar edición/i })).not.toBeInTheDocument();
+  });
 });

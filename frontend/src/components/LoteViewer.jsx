@@ -5,6 +5,7 @@ import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
+import FormatoLoteFinaPrint from './FormatoLoteFinaPrint';
 import { useToastStore } from '../store/useToastStore';
 
 const ESTADO_BADGE = {
@@ -37,8 +38,10 @@ export default function LoteViewer() {
   const [isUploadingRecorteFoto, setIsUploadingRecorteFoto] = useState(false);
   const [isSavingRecorte, setIsSavingRecorte] = useState(false);
 
-  // Reimpresión QRs individuales (solo Admin)
+  // Reimpresión QRs individuales (Admin y Operador)
   const [piedrasQrList, setPiedrasQrList] = useState(null);
+  const [showFormatoFina, setShowFormatoFina] = useState(false);
+  const [formatoFinaQrs, setFormatoFinaQrs] = useState([]);
 
   useEffect(() => {
     if (!showAnularModal && !showRecorteModal) return;
@@ -337,10 +340,59 @@ export default function LoteViewer() {
     try {
       const res = await fetchAuth(`/lotes/${loteId}/piedras-qr`);
       if (res.ok) {
+        setShowFormatoFina(false);
+        setActaEntrega(null);
         setPiedrasQrList(await res.json());
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleOpenFormatoFina = async () => {
+    setActaEntrega(null);
+    setPiedrasQrList(null);
+    setShowFormatoFina(true);
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/piedras-qr`);
+      if (res.ok) {
+        setFormatoFinaQrs(await res.json());
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleSaveProgramacionDesbaste = async (payload) => {
+    const addToast = useToastStore.getState().addToast;
+    try {
+      const res = await fetchAuth(`/lotes/${loteId}/programacion-desbaste`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setLote(updated);
+        addToast({
+          type: 'success',
+          title: 'Programación guardada',
+          message: 'Fechas y aprobación registradas correctamente.',
+        });
+      } else {
+        const err = await res.json();
+        addToast({
+          type: 'error',
+          title: 'Error al guardar fechas',
+          message: typeof err.detail === 'string' ? err.detail : 'No se pudo guardar la programación',
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      addToast({
+        type: 'error',
+        title: 'Error de conexión',
+        message: 'Error de conexión al guardar programación',
+      });
     }
   };
 
@@ -456,6 +508,8 @@ export default function LoteViewer() {
   };
 
   const handleImprimirActa = (entrega) => {
+    setShowFormatoFina(false);
+    setPiedrasQrList(null);
     setActaEntrega(entrega);
     setTimeout(() => {
       window.print();
@@ -612,8 +666,20 @@ export default function LoteViewer() {
         </div>
       )}
 
+      {/* Vista Imprimible: Formato Formal de Lote — Esmeralda Fina */}
+      {showFormatoFina && lote && (
+        <FormatoLoteFinaPrint
+          lote={lote}
+          piedrasQrList={formatoFinaQrs}
+          appBaseUrl={appBaseUrl}
+          canEditDates={canManageDesk}
+          onSaveDates={handleSaveProgramacionDesbaste}
+          onClose={() => setShowFormatoFina(false)}
+        />
+      )}
+
       {/* Contenido Principal del Lote */}
-      <div className={`w-full bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6 ${actaEntrega ? 'print:hidden' : ''}`}>
+      <div className={`w-full bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6 ${(actaEntrega || showFormatoFina || piedrasQrList) ? 'print:hidden' : ''}`}>
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-bold text-primary flex items-center gap-3">
@@ -638,6 +704,15 @@ export default function LoteViewer() {
                 className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
               >
                 {isUpdatingEstado ? 'Actualizando...' : 'Pasar a EnProceso'}
+              </button>
+            )}
+            {canManageDesk && lote && lote.calidad === 'Fina' && lote.is_active !== 0 && !errorMsg && (
+              <button
+                type="button"
+                onClick={handleOpenFormatoFina}
+                className="bg-teal-700 hover:bg-teal-800 text-white font-bold px-4 py-2 rounded transition cursor-pointer"
+              >
+                Formato Esmeralda Fina
               </button>
             )}
             {lote && lote.orden_trabajo_id && (
@@ -773,7 +848,7 @@ export default function LoteViewer() {
               </div>
             ) : (
               <div className="space-y-3">
-                {isAdmin && (lote.piedras || []).length > 0 && (
+                {canManageDesk && (lote.piedras || []).length > 0 && (
                   <div className="flex justify-end">
                     <button
                       type="button"

@@ -35,7 +35,7 @@ function App() {
   const hideBanner = location.pathname === '/login' || location.pathname === '/register';
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-start pt-24 p-4">
+    <div className="min-h-screen bg-background text-foreground print:bg-white print:text-black flex flex-col items-center justify-start pt-24 p-4 print:pt-0 print:p-0">
       <Navbar />
       <ToastContainer />
       {/* Header */}

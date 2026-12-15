@@ -157,4 +157,35 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     );
     expect(screen.queryByRole('button', { name: /Generar Dossier de Trazabilidad/i })).not.toBeInTheDocument();
   });
+
+  it('populates secondary dossier photo slots from *_fotos_urls arrays when available', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...MOCK_DOSSIER,
+        fotos: {
+          ...MOCK_DOSSIER.fotos,
+          recorte_foto_url: null,
+          ingreso_fotos_urls: ['/uploads/ing1.webp', '/uploads/ing2.webp', '/uploads/ing3.webp'],
+          desbaste_fotos_urls: ['/uploads/desb1.webp', '/uploads/desb2.webp'],
+          tallado_fotos_urls: ['/uploads/tall1.webp', '/uploads/tall2.webp'],
+          entregado_fotos_urls: ['/uploads/ent1.webp', '/uploads/ent2.webp'],
+        },
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1/dossier']}>
+        <Routes>
+          <Route path="/trazabilidad/:id/dossier" element={<DossierViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Vista Posterior (Pabellón)')).toHaveAttribute('src', '/uploads/ent2.webp');
+    });
+    expect(screen.getByAltText('Inspección y Ejes de Corte')).toHaveAttribute('src', '/uploads/ing2.webp');
+    expect(screen.getByAltText('Ejecución del Recorte en Disco')).toHaveAttribute('src', '/uploads/desb2.webp');
+  });
 });

@@ -23,11 +23,18 @@ export function resolveMediaUrl(url) {
 
 export function buildInitialPhotos(dossier) {
   const fotos = dossier?.fotos || {};
-  const ingreso = resolveMediaUrl(fotos.ingreso_foto_url || fotos.lote_foto_url || '');
+  const listFor = (arr) => (Array.isArray(arr) ? arr.filter(Boolean).map(resolveMediaUrl) : []);
+
+  const ingresoList = listFor(fotos.ingreso_fotos_urls);
+  const desbasteList = listFor(fotos.desbaste_fotos_urls);
+  const talladoList = listFor(fotos.tallado_fotos_urls);
+  const entregadoList = listFor(fotos.entregado_fotos_urls);
+
+  const ingreso = resolveMediaUrl(fotos.ingreso_foto_url || '') || ingresoList[0] || resolveMediaUrl(fotos.lote_foto_url || '');
   const recorte = resolveMediaUrl(fotos.recorte_foto_url || '');
-  const desbaste = resolveMediaUrl(fotos.desbaste_foto_url || '');
-  const tallado = resolveMediaUrl(fotos.tallado_foto_url || '');
-  const entregado = resolveMediaUrl(fotos.entregado_foto_url || fotos.tallado_foto_url || '');
+  const desbaste = resolveMediaUrl(fotos.desbaste_foto_url || '') || desbasteList[0] || '';
+  const tallado = resolveMediaUrl(fotos.tallado_foto_url || '') || talladoList[0] || '';
+  const entregado = resolveMediaUrl(fotos.entregado_foto_url || '') || entregadoList[0] || tallado || '';
 
   const slot = (src, fit = 'cover') => ({
     src,
@@ -39,13 +46,13 @@ export function buildInitialPhotos(dossier) {
 
   return {
     fig1_1: slot(ingreso, 'cover'),
-    fig1_2: slot(recorte, 'cover'),
-    fig1_3: slot(recorte || desbaste, 'cover'),
-    fig2_1: slot(recorte || desbaste, 'cover'),
+    fig1_2: slot(recorte || ingresoList[1] || '', 'cover'),
+    fig1_3: slot(recorte || ingresoList[2] || desbaste, 'cover'),
+    fig2_1: slot(recorte || desbasteList[1] || desbaste, 'cover'),
     fig2_2: slot(desbaste, 'cover'),
     fig3_1: slot(tallado, 'cover'),
     fig4_1: slot(entregado, 'contain'),
-    fig4_2: slot('', 'contain'),
+    fig4_2: slot(entregadoList[1] || talladoList[1] || '', 'contain'),
   };
 }
 

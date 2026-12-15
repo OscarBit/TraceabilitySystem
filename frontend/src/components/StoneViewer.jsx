@@ -10,6 +10,25 @@ import { useToastStore } from '../store/useToastStore';
 
 const ESTADOS = ['Ingreso', 'Desbaste', 'Tallado', 'Entregado'];
 
+const extractFotosUrls = (rec) => {
+  if (!rec) return [];
+  if (Array.isArray(rec.fotos_urls)) {
+    return Array.from(new Set(rec.fotos_urls.filter(Boolean)));
+  }
+  if (rec.foto_url) {
+    return [rec.foto_url];
+  }
+  return [];
+};
+
+const resolveImgUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  return `${import.meta.env.VITE_API_URL || ''}${url}`;
+};
+
 export default function StoneViewer() {
   const { id: piedraId } = useParams();
   const navigate = useNavigate();
@@ -175,10 +194,16 @@ export default function StoneViewer() {
     setIsAdminEditing(false);
     
     if (record) {
-      setFormData(record);
+      const fotosUrls = extractFotosUrls(record);
+      setFormData({
+        ...record,
+        fotos_urls: fotosUrls,
+        foto_url: fotosUrls[0] || record.foto_url || '',
+      });
     } else {
       // Inherit if moving to a new state
       const previousStateRecord = historyArray.length > 0 ? historyArray[historyArray.length - 1] : {};
+      const inheritedFotos = extractFotosUrls(previousStateRecord);
       setFormData({
         peso_ct: previousStateRecord.peso_ct || '',
         longitud_mm: previousStateRecord.longitud_mm || '',
@@ -187,7 +212,8 @@ export default function StoneViewer() {
         proceso_id: previousStateRecord.proceso_id || '',
         ubicacion_id: previousStateRecord.ubicacion_id || '',
         plan_corte: previousStateRecord.plan_corte || '',
-        foto_url: previousStateRecord.foto_url || '',
+        foto_url: inheritedFotos[0] || '',
+        fotos_urls: inheritedFotos,
         notas: ''
       });
     }
@@ -244,6 +270,15 @@ export default function StoneViewer() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'proceso_id') {
+      const selectedProceso = procesos.find((p) => String(p.id) === String(value));
+      setFormData(prev => ({
+        ...prev,
+        proceso_id: value,
+        plan_corte: selectedProceso ? selectedProceso.nombre : prev.plan_corte,
+      }));
+      return;
+    }
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
@@ -286,12 +321,41 @@ export default function StoneViewer() {
     }
   };
 
+  const handleAddPhoto = (url) => {
+    if (!url) return;
+    setFormData((prev) => {
+      const current = extractFotosUrls(prev);
+      if (current.includes(url)) {
+        return prev;
+      }
+      const nextFotos = [...current, url];
+      return {
+        ...prev,
+        fotos_urls: nextFotos,
+        foto_url: nextFotos[0] || '',
+      };
+    });
+  };
+
+  const handleDiscardPhoto = (urlToRemove) => {
+    setFormData((prev) => {
+      const current = extractFotosUrls(prev);
+      const nextFotos = current.filter((u) => u !== urlToRemove);
+      return {
+        ...prev,
+        fotos_urls: nextFotos,
+        foto_url: nextFotos[0] || '',
+      };
+    });
+  };
+
   const handleSave = async () => {
     if (isSaving) return;
     const addToast = useToastStore.getState().addToast;
     setIsSaving(true);
     try {
       const toNumOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+      const fotosUrls = extractFotosUrls(formData);
       const payload = {
         estado: activeTab,
         peso_ct: toNumOrNull(formData.peso_ct),
@@ -302,7 +366,8 @@ export default function StoneViewer() {
         proceso_id: toNumOrNull(formData.proceso_id),
         ubicacion_id: toNumOrNull(formData.ubicacion_id),
         tallador_id: toNumOrNull(formData.tallador_id),
-        foto_url: formData.foto_url || null,
+        foto_url: fotosUrls[0] || null,
+        fotos_urls: fotosUrls,
         notas: formData.notas ?? null,
         qr_token: qrToken || undefined,
       };
@@ -324,6 +389,7 @@ export default function StoneViewer() {
           });
         } else {
           setEstadosHistorial([...estadosHistorial, updatedRecord]);
+          setDetalle((prev) => (prev ? { ...prev, estado_actual: activeTab } : prev));
           updatePiedraState(piedraId, activeTab);
           setIsReadOnly(true);
           addToast({
@@ -442,6 +508,7 @@ export default function StoneViewer() {
   const pesoPreCorte = detalle?.peso_ct ?? latestConPeso?.peso_ct ?? null;
   const estadoActualPiedra = detalle?.estado_actual || (estadosHistorial.length > 0 ? estadosHistorial[estadosHistorial.length - 1].estado_registrado : 'Ingreso');
   const effectiveReadOnly = isReadOnly && !isAdminEditing;
+  const currentFotos = extractFotosUrls(formData);
   const isPastState = ESTADOS.indexOf(activeTab) < ESTADOS.indexOf(estadoActualPiedra);
   const hasRecordForActiveTab = estadosHistorial.some((h) => h.estado_registrado === activeTab);
   const canAdminEditStone = Boolean(
@@ -650,11 +717,11 @@ export default function StoneViewer() {
             </div>
         </div>
 
-        {/* Plan Corte / Proceso */}
+        {/* Plan Corte / Proceso (Forma de la Talla) */}
         <div className="col-span-1 md:col-span-2">
           <div className="flex justify-between items-center mb-1">
-            <label className="text-sm font-semibold text-gray-300">Proceso (Plan de Corte / Tratamiento)</label>
-            {isAdmin && !effectiveReadOnly && activeTab === 'Ingreso' && (
+            <label className="text-sm font-semibold text-gray-300">Forma de la Talla / Proceso (Plan de Corte)</label>
+            {isAdmin && !effectiveReadOnly && (activeTab === 'Ingreso' || activeTab === 'Desbaste') && (
               <button 
                 onClick={() => setShowNewProcesoModal(true)}
                 className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded transition"
@@ -665,9 +732,10 @@ export default function StoneViewer() {
           </div>
           <select 
              name="proceso_id" 
+             aria-label="Forma de la Talla / Proceso (Plan de Corte)"
              value={formData.proceso_id || ''} 
              onChange={handleChange} 
-             disabled={effectiveReadOnly || activeTab !== 'Ingreso'} 
+             disabled={effectiveReadOnly || (activeTab !== 'Ingreso' && activeTab !== 'Desbaste')} 
              className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground disabled:opacity-50 outline-none focus:border-blue-500"
           >
              <option value="" disabled>Seleccione un proceso...</option>
@@ -675,7 +743,7 @@ export default function StoneViewer() {
                <option key={p.id} value={p.id}>{p.nombre}</option>
              ))}
           </select>
-          {effectiveReadOnly && formData.plan_corte && !formData.proceso_id && (
+          {formData.plan_corte && !formData.proceso_id && (
             <p className="text-xs text-gray-400 mt-1">Antiguo plan: {formData.plan_corte}</p>
           )}
         </div>
@@ -725,20 +793,37 @@ export default function StoneViewer() {
 
         {/* Foto */}
         <div className="col-span-1 md:col-span-2">
-          <label className="text-sm font-semibold text-gray-300 mb-2 block">Fotografía del Estado</label>
+          <label className="text-sm font-semibold text-gray-300 mb-2 block">Fotografías del Estado</label>
           <div className="flex flex-wrap items-center gap-4">
-            {formData.foto_url && (
-              <img src={formData.foto_url.startsWith('http') ? formData.foto_url : `${import.meta.env.VITE_API_URL || ''}${formData.foto_url}`} alt="Piedra" className="w-32 h-32 object-cover rounded-lg border border-border bg-black" />
-            )}
-            
-            {(!effectiveReadOnly && activeTab !== 'Entregado') && (
+            {currentFotos.map((url, idx) => (
+              <div key={url} className="relative">
+                <img
+                  src={resolveImgUrl(url)}
+                  alt={`Piedra ${activeTab} ${idx + 1}`}
+                  className="w-28 h-28 object-cover rounded-lg border border-border bg-black"
+                />
+                {!effectiveReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() => handleDiscardPhoto(url)}
+                    aria-label={`Descartar fotografía ${idx + 1}`}
+                    title="Descartar fotografía"
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center shadow cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {!effectiveReadOnly && (
               <PhotoCaptureInput
-                value={formData.foto_url || ''}
-                onChange={(url) => setFormData(prev => ({ ...prev, foto_url: url }))}
+                multiple
+                value=""
+                onChange={handleAddPhoto}
                 showPreview={false}
-                allowRemove={isAdminEditing}
-                uploadLabel="Subir Foto"
-                changeLabel="Cambiar Foto"
+                allowRemove={false}
+                uploadLabel="Subir Fotos"
               />
             )}
           </div>
@@ -835,18 +920,33 @@ export default function StoneViewer() {
         <div className="border border-gray-700 rounded-xl p-4 bg-gray-900/30 space-y-2 print:hidden">
           <h3 className="text-sm font-bold text-gray-300">Historial Interno de Eventos</h3>
           <div className="space-y-2">
-            {estadosHistorial.map((h, i) => (
-              <div key={h.id || i} className="p-2.5 bg-gray-800/40 border border-gray-700 rounded text-xs flex flex-wrap justify-between gap-2">
-                <div>
-                  <span className="font-bold text-blue-300">{h.estado_registrado}</span>
-                  {h.peso_ct != null && <span className="ml-2 font-mono text-white">{h.peso_ct} ct</span>}
-                  {h.notas && <p className="text-gray-300 mt-1">{h.notas}</p>}
+            {estadosHistorial.map((h, i) => {
+              const itemFotos = extractFotosUrls(h);
+              return (
+                <div key={h.id || i} className="p-2.5 bg-gray-800/40 border border-gray-700 rounded text-xs flex flex-wrap justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-blue-300">{h.estado_registrado}</span>
+                    {h.peso_ct != null && <span className="ml-2 font-mono text-white">{h.peso_ct} ct</span>}
+                    {h.notas && <p className="text-gray-300 mt-1">{h.notas}</p>}
+                    {itemFotos.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {itemFotos.map((imgUrl, imgIdx) => (
+                          <img
+                            key={`${imgUrl}-${imgIdx}`}
+                            src={resolveImgUrl(imgUrl)}
+                            alt={`Historial ${h.estado_registrado} ${imgIdx + 1}`}
+                            className="w-10 h-10 object-cover rounded border border-gray-600 bg-black"
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-gray-400">
+                    {h.fecha_actualizacion ? new Date(h.fecha_actualizacion).toLocaleString('es-CO') : ''}
+                  </span>
                 </div>
-                <span className="text-gray-400">
-                  {h.fecha_actualizacion ? new Date(h.fecha_actualizacion).toLocaleString('es-CO') : ''}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

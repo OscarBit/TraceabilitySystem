@@ -88,4 +88,48 @@ describe('PhotoCaptureInput', () => {
       );
     });
   });
+
+  it('keeps uploadLabel when multiple=true and tolerates partial upload failures', async () => {
+    vi.spyOn(api, 'fetchAuth').mockImplementation(async (_url, opts) => {
+      const file = opts.body?.get('file');
+      if (file?.name === 'fail.jpg') {
+        return { ok: false, status: 413, json: async () => ({ detail: 'Demasiado grande' }) };
+      }
+      return { ok: true, json: async () => ({ url: `/uploads/${file?.name}.webp` }) };
+    });
+
+    const onChange = vi.fn();
+    const onError = vi.fn();
+    render(
+      <PhotoCaptureInput
+        multiple
+        value="/uploads/existing.webp"
+        uploadLabel="Subir Fotos"
+        changeLabel="Cambiar Foto"
+        onChange={onChange}
+        onError={onError}
+      />
+    );
+
+    expect(screen.getByText('Subir Fotos')).toBeInTheDocument();
+    expect(screen.queryByText('Cambiar Foto')).not.toBeInTheDocument();
+
+    const input = document.querySelector('input[type="file"][multiple]');
+    expect(input).toBeInTheDocument();
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(['1'], 'ok1.jpg', { type: 'image/jpeg' }),
+          new File(['2'], 'fail.jpg', { type: 'image/jpeg' }),
+          new File(['3'], 'ok2.jpg', { type: 'image/jpeg' }),
+        ],
+      },
+    });
+
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith('/uploads/ok1.jpg.webp');
+      expect(onChange).toHaveBeenCalledWith('/uploads/ok2.jpg.webp');
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+  });
 });
