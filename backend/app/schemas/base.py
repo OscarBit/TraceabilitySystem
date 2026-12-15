@@ -261,6 +261,7 @@ class PiedraDetailResponse(BaseModel):
 class LoteDetailResponse(BaseModel):
     id: str
     cliente_id: Optional[int] = None
+    cliente_nombre: Optional[str] = None
     cantidad_piedras: int
     peso_total_ct: float
     tipo_piedra: str
@@ -269,10 +270,12 @@ class LoteDetailResponse(BaseModel):
     peso_piedra_muestra_ct: Optional[float] = None
     estado_granel: str
     responsable_id: Optional[int] = None
+    responsable_nombre: Optional[str] = None
     portador_id: Optional[int] = None
     portador_nombre: Optional[str] = None
     portador_cedula: Optional[str] = None
     fecha_registro: datetime
+    orden_fecha_recepcion: Optional[datetime] = None
     qr_token: Optional[str] = None
     is_active: int = 1
     motivo_anulacion: Optional[str] = None
@@ -287,12 +290,33 @@ class LoteDetailResponse(BaseModel):
     fecha_entrega: Optional[datetime] = None
     aprovechamiento_recortes: Optional[bool] = False
     piedras_recortes: Optional[int] = 0
+    fecha_programada_desbaste: Optional[datetime] = None
+    fecha_aprobacion_talla: Optional[datetime] = None
+    aprobacion_talla_medio: Optional[str] = None
     notas: Optional[List[NotaLoteResponse]] = []
     entregas: List[EntregaLoteResponse] = []
     piedras: Optional[List[PiedraListDetailResponse]] = []
     registros_recortes: Optional[List[RegistroRecorteLoteResponse]] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LoteProgramacionDesbasteUpdate(BaseModel):
+    fecha_programada_desbaste: Optional[datetime] = None
+    fecha_aprobacion_talla: Optional[datetime] = None
+    aprobacion_talla_medio: Optional[str] = None
+
+    @field_validator("aprobacion_talla_medio")
+    @classmethod
+    def check_aprobacion_talla_medio(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if cleaned not in ("Presencial", "Telefónica"):
+            raise ValueError("aprobacion_talla_medio debe ser 'Presencial' o 'Telefónica'")
+        return cleaned
 
 # Piedra
 class PiedraEstadoUpdate(BaseModel):
@@ -306,6 +330,7 @@ class PiedraEstadoUpdate(BaseModel):
     ubicacion_id: Optional[int] = None
     tallador_id: Optional[int] = None
     foto_url: Optional[str] = None
+    fotos_urls: Optional[List[str]] = None
     notas: Optional[str] = None
     qr_token: Optional[str] = None
 
@@ -313,6 +338,20 @@ class PiedraEstadoUpdate(BaseModel):
     @classmethod
     def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
         return validate_safe_foto_url(v)
+
+    @field_validator("fotos_urls")
+    @classmethod
+    def check_fotos_urls(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        deduped: List[str] = []
+        seen: set[str] = set()
+        for item in v:
+            cleaned = validate_safe_foto_url(item)
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                deduped.append(cleaned)
+        return deduped
 
 
 class PiedraRevertirRequest(BaseModel):
@@ -326,6 +365,10 @@ class DossierFotosResponse(BaseModel):
     tallado_foto_url: Optional[str] = None
     entregado_foto_url: Optional[str] = None
     recorte_foto_url: Optional[str] = None
+    ingreso_fotos_urls: List[str] = []
+    desbaste_fotos_urls: List[str] = []
+    tallado_fotos_urls: List[str] = []
+    entregado_fotos_urls: List[str] = []
 
 
 class DossierDimensionesResponse(BaseModel):
@@ -430,6 +473,7 @@ class HistorialEstadoResponse(BaseModel):
     ubicacion_id: Optional[int]
     tallador_id: Optional[int]
     foto_url: Optional[str]
+    fotos_urls: Optional[List[str]] = []
     notas: Optional[str]
     fecha_actualizacion: datetime
 

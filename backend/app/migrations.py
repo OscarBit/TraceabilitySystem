@@ -48,11 +48,22 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN aprovechamiento_recortes BOOLEAN NOT NULL DEFAULT 0"))
             if "piedras_recortes" not in lote_cols:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN piedras_recortes INTEGER NOT NULL DEFAULT 0"))
+            if "fecha_programada_desbaste" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN fecha_programada_desbaste DATETIME"))
+            if "fecha_aprobacion_talla" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN fecha_aprobacion_talla DATETIME"))
+            if "aprobacion_talla_medio" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN aprobacion_talla_medio VARCHAR(30)"))
 
         if "piedras" in inspector.get_table_names():
             piedra_cols = {col["name"] for col in inspector.get_columns("piedras")}
             if "piedra_padre_id" not in piedra_cols:
                 conn.execute(text("ALTER TABLE piedras ADD COLUMN piedra_padre_id VARCHAR(50)"))
+
+        if "historial_estados_piedra" in inspector.get_table_names():
+            hist_cols = {col["name"] for col in inspector.get_columns("historial_estados_piedra")}
+            if "fotos_urls" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN fotos_urls JSON"))
 
         if "ordenes_trabajo" in inspector.get_table_names():
             ot_cols = {col["name"] for col in inspector.get_columns("ordenes_trabajo")}

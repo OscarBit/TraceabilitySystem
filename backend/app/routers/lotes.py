@@ -25,6 +25,7 @@ from app.schemas.base import (
     LoteDetailResponse,
     LoteAnular,
     LoteEstadoUpdate,
+    LoteProgramacionDesbasteUpdate,
     LoteRecorteCreate,
     NotaLoteCreate,
     NotaLoteUpdate,
@@ -133,6 +134,7 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
     return {
         "id": lote.id,
         "cliente_id": lote.cliente_id,
+        "cliente_nombre": lote.cliente.nombre if lote.cliente else None,
         "cantidad_piedras": lote.cantidad_piedras,
         "peso_total_ct": lote.peso_total_ct,
         "tipo_piedra": lote.tipo_piedra,
@@ -141,10 +143,12 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         "peso_piedra_muestra_ct": lote.peso_piedra_muestra_ct,
         "estado_granel": lote.estado_granel,
         "responsable_id": lote.responsable_id,
+        "responsable_nombre": lote.responsable.nombre if lote.responsable else None,
         "portador_id": lote.portador_id,
         "portador_nombre": lote.portador.nombre if lote.portador else None,
         "portador_cedula": lote.portador.cedula if lote.portador else None,
         "fecha_registro": lote.fecha_registro,
+        "orden_fecha_recepcion": lote.orden_trabajo.fecha_recepcion if lote.orden_trabajo else None,
         "qr_token": lote.qr_token,
         "is_active": lote.is_active,
         "motivo_anulacion": lote.motivo_anulacion,
@@ -159,6 +163,9 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         "fecha_entrega": lote.fecha_entrega,
         "aprovechamiento_recortes": bool(lote.aprovechamiento_recortes),
         "piedras_recortes": lote.piedras_recortes or 0,
+        "fecha_programada_desbaste": lote.fecha_programada_desbaste,
+        "fecha_aprobacion_talla": lote.fecha_aprobacion_talla,
+        "aprobacion_talla_medio": lote.aprobacion_talla_medio,
         "notas": [_serialize_nota(n) for n in notas],
         "entregas": [_serialize_entrega(e) for e in entregas],
         "piedras": piedras_detalles,
@@ -446,8 +453,11 @@ def get_lote_piedras_qr(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    if current_user.rol != RolPersona.Administrador:
-        raise HTTPException(status_code=403, detail="Solo los administradores pueden reimprimir los QRs individuales del lote")
+    if current_user.rol not in DESK_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo administradores u operadores pueden imprimir los QRs individuales del lote",
+        )
 
     lote = db.query(Lote).filter(Lote.id == id).first()
     if not lote:
@@ -458,6 +468,37 @@ def get_lote_piedras_qr(
         for p in lote.piedras
         if p.qr_token
     ]
+
+
+@router.patch("/{id}/programacion-desbaste", response_model=LoteDetailResponse)
+def update_lote_programacion_desbaste(
+    id: str,
+    data: LoteProgramacionDesbasteUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Registra o actualiza la fecha programada de desbaste y la aprobación de talla del cliente."""
+    require_desk_role(current_user)
+
+    lote = db.query(Lote).filter(Lote.id == id).first()
+    if not lote:
+        raise HTTPException(status_code=404, detail="Lote no encontrado")
+    if lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede modificar un lote anulado")
+    if lote.estado_granel == "Entregado":
+        raise HTTPException(status_code=400, detail="No se puede modificar un lote ya entregado")
+
+    fields_set = data.model_fields_set
+    if "fecha_programada_desbaste" in fields_set:
+        lote.fecha_programada_desbaste = data.fecha_programada_desbaste
+    if "fecha_aprobacion_talla" in fields_set:
+        lote.fecha_aprobacion_talla = data.fecha_aprobacion_talla
+    if "aprobacion_talla_medio" in fields_set:
+        lote.aprobacion_talla_medio = data.aprobacion_talla_medio
+
+    db.commit()
+    db.refresh(lote)
+    return filter_fields_for_role("Lote", _serialize_lote_detail(lote, db), current_user.rol)
 
 
 @router.post("/{id}/recortes", response_model=RegistroRecorteLoteResponse)
@@ -630,6 +671,12 @@ def create_entrega_lote(
 
     for piedra in piedras_a_entregar:
         last_hist = get_latest_historial(db, piedra.id)
+        last_foto_url = last_hist.foto_url if last_hist else None
+        last_fotos_urls = (
+            list(last_hist.fotos_urls)
+            if last_hist and last_hist.fotos_urls is not None
+            else ([last_foto_url] if last_foto_url else [])
+        )
         piedra.estado_actual = EstadoPiedra.Entregado
         db.add(
             HistorialEstadoPiedra(
@@ -643,7 +690,8 @@ def create_entrega_lote(
                 proceso_id=last_hist.proceso_id if last_hist else None,
                 ubicacion_id=last_hist.ubicacion_id if last_hist else None,
                 tallador_id=last_hist.tallador_id if last_hist else None,
-                foto_url=last_hist.foto_url if last_hist else None,
+                foto_url=last_foto_url,
+                fotos_urls=last_fotos_urls,
                 notas=data.notas.strip() if data.notas and data.notas.strip() else "Entregado en lote",
             )
         )

@@ -27,7 +27,7 @@ Todo agente AI que modifique código en este repositorio **DEBE** respetar estas
 3. **Secretos y credenciales prohibidos en respuestas/frontend**:
    - **NUNCA** exponer `password_hash`, `totp_secret` ni `two_factor_code` de `Persona` en schemas de respuesta (`PersonaResponse`, `OrdenTrabajoResponse`, etc.).
    - **NUNCA** omitir la verificación 2FA TOTP para `Administrador` en `POST /auth/token`.
-   - **NUNCA** omitir la validación de `qr_token` HMAC-SHA256 (`hmac.compare_digest`) para `Operador` y `Tallador` en `POST /piedras/{id}/estado`, `POST /piedras/{id}/split`, `GET /piedras/{id}/historial` y `GET /piedras/{id}/detalle`.
+   - **NUNCA** omitir la validación de `qr_token` HMAC-SHA256 (`hmac.compare_digest`) para `Operador` y `Tallador` en `POST /piedras/{id}/estado`, `POST /piedras/{id}/split`, `GET /piedras/{id}/historial` y `GET /piedras/{id}/detalle` (`GET /lotes/{id}/piedras-qr` está habilitado para `Administrador` y `Operador`).
    - **NUNCA** permitir a `Tallador`, `Cliente` o `Portador` ejecutar recepción/entregas/cierre (`POST /lotes/`, `POST /lotes/{id}/entregas`, `POST /ordenes/`, `PUT /ordenes/{id}/cerrar`), ni permitir a `Cliente`/`Portador` ejecutar endpoints de escritura.
 4. **Volúmenes críticos**: Nunca proponer ni ejecutar eliminación o recreación destructiva de `app_tracker-data` ni `app_tracker-uploads`.
 

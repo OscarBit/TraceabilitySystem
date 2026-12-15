@@ -159,6 +159,12 @@ entities:
         Tallador: none
         Cliente: r
         Portador: none
+      cliente_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: none
+        Cliente: r
+        Portador: none
       cantidad_piedras:
         Administrador: rw
         Operador: r
@@ -207,6 +213,12 @@ entities:
         Tallador: r
         Cliente: none
         Portador: none
+      responsable_nombre:
+        Administrador: r
+        Operador: r
+        Tallador: r
+        Cliente: none
+        Portador: none
       portador_id:
         Administrador: rw
         Operador: r
@@ -227,6 +239,12 @@ entities:
         Portador: r
       fecha_registro:
         Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      orden_fecha_recepcion:
+        Administrador: r
         Operador: r
         Tallador: r
         Cliente: r
@@ -333,6 +351,24 @@ entities:
         Tallador: rw
         Cliente: r
         Portador: r
+      fecha_programada_desbaste:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      fecha_aprobacion_talla:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
+      aprobacion_talla_medio:
+        Administrador: rw
+        Operador: rw
+        Tallador: r
+        Cliente: r
+        Portador: none
       registros_recortes:
         Administrador: r
         Operador: r
@@ -723,6 +759,12 @@ entities:
         Administrador: rw
         Operador: rw
         Tallador: r
+        Cliente: r
+        Portador: none
+      fotos_urls:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
         Cliente: r
         Portador: none
       notas:

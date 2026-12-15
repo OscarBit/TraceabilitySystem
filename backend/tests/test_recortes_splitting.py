@@ -226,8 +226,8 @@ def test_fina_splitting_lifecycle_weight_conservation_and_qr(
     r3 = split_2.json()["recortes_generados"][0]
     assert r3["id"] == f"{p1_id}R3"
 
-    # 8. Endpoint Admin-only para reimprimir QRs de piedras (Operador y Tallador -> 403)
-    assert client.get(f"/lotes/{lote_id}/piedras-qr", headers=auth_headers_operador).status_code == 403
+    # 8. Endpoint Admin/Operador para reimprimir QRs de piedras (Tallador -> 403, Operador/Admin -> 200)
+    assert client.get(f"/lotes/{lote_id}/piedras-qr", headers=auth_headers_operador).status_code == 200
     assert client.get(f"/lotes/{lote_id}/piedras-qr", headers=tallador_headers).status_code == 403
     qr_list_res = client.get(f"/lotes/{lote_id}/piedras-qr", headers=auth_headers_admin)
     assert qr_list_res.status_code == 200

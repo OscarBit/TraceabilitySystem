@@ -1,5 +1,5 @@
 import re
-from typing import Optional
+from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from app.models import (
     Lote,
     OrdenTrabajo,
     Piedra,
+    Proceso,
     RegistroRecorteLote,
     RolPersona,
 )
@@ -105,6 +106,83 @@ def get_latest_historial(db: Session, piedra_id: str) -> Optional[HistorialEstad
         .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
         .first()
     )
+
+
+def _normalize_stage_photos(
+    foto_url: Optional[str],
+    fotos_urls: Optional[list[str]],
+) -> tuple[Optional[str], list[str]]:
+    """Normaliza las fotos de una etapa distinguiendo omisión (None) de descarte total ([])."""
+    if fotos_urls is not None:
+        cleaned_list = list(dict.fromkeys([u for u in fotos_urls if u]))
+        primary = cleaned_list[0] if cleaned_list else None
+        return primary, cleaned_list
+    cleaned_list = [foto_url] if foto_url else []
+    primary = foto_url if foto_url else None
+    return primary, cleaned_list
+
+
+def _extract_stage_fotos(hist: Optional[HistorialEstadoPiedra]) -> list[str]:
+    if hist is None:
+        return []
+    if hist.fotos_urls is not None:
+        return list(hist.fotos_urls)
+    if hist.foto_url:
+        return [hist.foto_url]
+    return []
+
+
+def _serialize_historial_item(hist: HistorialEstadoPiedra) -> dict[str, Any]:
+    """Serializa un registro de historial normalizando fotos_urls en registros legacy."""
+    fotos_urls = _extract_stage_fotos(hist)
+    foto_url = hist.foto_url if hist.foto_url is not None else (fotos_urls[0] if fotos_urls else None)
+    return {
+        "id": hist.id,
+        "piedra_id": hist.piedra_id,
+        "estado_registrado": hist.estado_registrado,
+        "peso_ct": hist.peso_ct,
+        "longitud_mm": hist.longitud_mm,
+        "ancho_mm": hist.ancho_mm,
+        "profundo_mm": hist.profundo_mm,
+        "plan_corte": hist.plan_corte,
+        "proceso_id": hist.proceso_id,
+        "ubicacion_id": hist.ubicacion_id,
+        "tallador_id": hist.tallador_id,
+        "foto_url": foto_url,
+        "fotos_urls": fotos_urls,
+        "notas": hist.notas,
+        "fecha_actualizacion": hist.fecha_actualizacion,
+    }
+
+
+def _resolve_plan_corte_para_estado(
+    db: Session,
+    piedra_id: str,
+    estado: EstadoPiedra,
+    plan_corte: Optional[str],
+    proceso_id: Optional[int],
+) -> Optional[str]:
+    """Resuelve plan_corte desde Proceso.nombre si se envía proceso_id y aplica herencia RN-04 en Desbaste."""
+    resolved = plan_corte.strip() if isinstance(plan_corte, str) else plan_corte
+    if proceso_id is not None and not resolved:
+        proceso = db.query(Proceso).filter(Proceso.id == proceso_id).first()
+        if not proceso:
+            raise HTTPException(status_code=404, detail="Proceso no encontrado")
+        resolved = proceso.nombre
+
+    if estado == EstadoPiedra.Desbaste and not resolved:
+        ingreso_hist = (
+            db.query(HistorialEstadoPiedra)
+            .filter(
+                HistorialEstadoPiedra.piedra_id == piedra_id,
+                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+            )
+            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+            .first()
+        )
+        if ingreso_hist:
+            resolved = ingreso_hist.plan_corte
+    return resolved
 
 
 def serialize_registro_recorte(reg: RegistroRecorteLote) -> dict:
@@ -214,22 +292,14 @@ def update_piedra_estado(
 
         _validate_lote_weight_limit(db, lote, id, data.peso_ct)
 
-    # RN-04: "Desbaste" hereda "plan_corte" de Ingreso si no se provee
-    plan_corte = data.plan_corte
-    if data.estado == EstadoPiedra.Desbaste and not plan_corte:
-        ingreso_hist = (
-            db.query(HistorialEstadoPiedra)
-            .filter(
-                HistorialEstadoPiedra.piedra_id == id,
-                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
-            )
-            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
-            .first()
-        )
-        if ingreso_hist:
-            plan_corte = ingreso_hist.plan_corte
+    # RN-04: Resuelve desde Proceso si llega proceso_id, o hereda "plan_corte" de Ingreso en Desbaste
+    plan_corte = _resolve_plan_corte_para_estado(
+        db, id, data.estado, data.plan_corte, data.proceso_id
+    )
 
     piedra.estado_actual = data.estado
+
+    foto_url, fotos_urls = _normalize_stage_photos(data.foto_url, data.fotos_urls)
 
     nuevo_historial = HistorialEstadoPiedra(
         piedra_id=id,
@@ -242,7 +312,8 @@ def update_piedra_estado(
         proceso_id=data.proceso_id,
         ubicacion_id=data.ubicacion_id,
         tallador_id=data.tallador_id,
-        foto_url=data.foto_url,
+        foto_url=foto_url,
+        fotos_urls=fotos_urls,
         notas=data.notas,
     )
 
@@ -250,7 +321,11 @@ def update_piedra_estado(
     db.commit()
     db.refresh(nuevo_historial)
 
-    return filter_fields_for_role("HistorialEstadoPiedra", nuevo_historial, current_user.rol)
+    return filter_fields_for_role(
+        "HistorialEstadoPiedra",
+        _serialize_historial_item(nuevo_historial),
+        current_user.rol,
+    )
 
 
 @router.post("/{id}/revertir")
@@ -343,19 +418,9 @@ def edit_piedra_estado_actual(
 
         _validate_lote_weight_limit(db, lote, id, data.peso_ct)
 
-    plan_corte = data.plan_corte
-    if data.estado == EstadoPiedra.Desbaste and not plan_corte:
-        ingreso_hist = (
-            db.query(HistorialEstadoPiedra)
-            .filter(
-                HistorialEstadoPiedra.piedra_id == id,
-                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
-            )
-            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
-            .first()
-        )
-        if ingreso_hist:
-            plan_corte = ingreso_hist.plan_corte
+    plan_corte = _resolve_plan_corte_para_estado(
+        db, id, data.estado, data.plan_corte, data.proceso_id
+    )
 
     hist = (
         db.query(HistorialEstadoPiedra)
@@ -367,6 +432,8 @@ def edit_piedra_estado_actual(
         .first()
     )
 
+    foto_url, fotos_urls = _normalize_stage_photos(data.foto_url, data.fotos_urls)
+
     if hist:
         hist.peso_ct = data.peso_ct
         hist.longitud_mm = data.longitud_mm
@@ -376,7 +443,8 @@ def edit_piedra_estado_actual(
         hist.proceso_id = data.proceso_id
         hist.ubicacion_id = data.ubicacion_id
         hist.tallador_id = data.tallador_id
-        hist.foto_url = data.foto_url
+        hist.foto_url = foto_url
+        hist.fotos_urls = fotos_urls
         hist.notas = data.notas
     else:
         hist = HistorialEstadoPiedra(
@@ -390,14 +458,19 @@ def edit_piedra_estado_actual(
             proceso_id=data.proceso_id,
             ubicacion_id=data.ubicacion_id,
             tallador_id=data.tallador_id,
-            foto_url=data.foto_url,
+            foto_url=foto_url,
+            fotos_urls=fotos_urls,
             notas=data.notas,
         )
         db.add(hist)
 
     db.commit()
     db.refresh(hist)
-    return filter_fields_for_role("HistorialEstadoPiedra", hist, current_user.rol)
+    return filter_fields_for_role(
+        "HistorialEstadoPiedra",
+        _serialize_historial_item(hist),
+        current_user.rol,
+    )
 
 
 @router.get("/{id}/detalle", response_model=PiedraDetailResponse)
@@ -545,6 +618,12 @@ def get_piedra_dossier(
             .first()
         )
 
+    root_ing_fotos = _extract_stage_fotos(root_ing) if piedra.piedra_padre_id and root_ing else []
+    ing_fotos = _extract_stage_fotos(ing)
+    ingreso_fotos = root_ing_fotos if root_ing_fotos else ing_fotos
+    if not ingreso_fotos and lote.foto_url:
+        ingreso_fotos = [lote.foto_url]
+
     ingreso_foto = (
         root_ing.foto_url
         if piedra.piedra_padre_id and root_ing and root_ing.foto_url
@@ -598,6 +677,10 @@ def get_piedra_dossier(
             tallado_foto_url=tall.foto_url if tall else None,
             entregado_foto_url=ent.foto_url if ent else None,
             recorte_foto_url=recorte_reg.foto_url if recorte_reg else None,
+            ingreso_fotos_urls=ingreso_fotos,
+            desbaste_fotos_urls=_extract_stage_fotos(desb),
+            tallado_fotos_urls=_extract_stage_fotos(tall),
+            entregado_fotos_urls=_extract_stage_fotos(ent),
         ),
     )
 
@@ -622,7 +705,8 @@ def get_piedra_historial(
         .all()
     )
 
-    return filter_fields_for_role("HistorialEstadoPiedra", historial, current_user.rol)
+    serialized_historial = [_serialize_historial_item(item) for item in historial]
+    return filter_fields_for_role("HistorialEstadoPiedra", serialized_historial, current_user.rol)
 
 
 @router.patch("/{id}/plan_corte")
@@ -761,6 +845,7 @@ def split_piedra_fina(
             db.add(nueva_piedra)
             db.flush()
 
+            split_foto_url, split_fotos_urls = _normalize_stage_photos(data.foto_url, None)
             rec_nota = rec.notas.strip() if rec.notas and rec.notas.strip() else f"Recorte originado de {madre.id}: {nota_split}"
             db.add(
                 HistorialEstadoPiedra(
@@ -774,13 +859,15 @@ def split_piedra_fina(
                     proceso_id=rec.proceso_id if rec.proceso_id is not None else (data.proceso_id if data.proceso_id is not None else latest_hist.proceso_id),
                     ubicacion_id=rec.ubicacion_id if rec.ubicacion_id is not None else (data.ubicacion_id if data.ubicacion_id is not None else latest_hist.ubicacion_id),
                     tallador_id=rec.tallador_id if rec.tallador_id is not None else (data.tallador_id if data.tallador_id is not None else latest_hist.tallador_id),
-                    foto_url=data.foto_url,
+                    foto_url=split_foto_url,
+                    fotos_urls=split_fotos_urls,
                     notas=rec_nota,
                 )
             )
             recortes_generados.append({"id": rec_id, "qr_token": rec_qr})
 
         # Actualizar peso reducido post-corte de la piedra madre (conserva su estado e ID)
+        split_foto_url, split_fotos_urls = _normalize_stage_photos(data.foto_url, None)
         db.add(
             HistorialEstadoPiedra(
                 piedra_id=madre.id,
@@ -793,7 +880,8 @@ def split_piedra_fina(
                 proceso_id=data.proceso_id if data.proceso_id is not None else latest_hist.proceso_id,
                 ubicacion_id=data.ubicacion_id if data.ubicacion_id is not None else latest_hist.ubicacion_id,
                 tallador_id=data.tallador_id if data.tallador_id is not None else latest_hist.tallador_id,
-                foto_url=data.foto_url,
+                foto_url=split_foto_url,
+                fotos_urls=split_fotos_urls,
                 notas=f"[SPLIT] {nota_split}",
             )
         )

@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Enum, Text, Boolean
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime, Enum, Text, Boolean, JSON
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from .database import Base
@@ -81,6 +81,9 @@ class Lote(Base):
     fecha_entrega = Column(DateTime, nullable=True)
     aprovechamiento_recortes = Column(Boolean, default=False, nullable=False)
     piedras_recortes = Column(Integer, default=0, nullable=False)
+    fecha_programada_desbaste = Column(DateTime, nullable=True)
+    fecha_aprobacion_talla = Column(DateTime, nullable=True)
+    aprobacion_talla_medio = Column(String(30), nullable=True)
 
     cliente = relationship("Persona", foreign_keys=[cliente_id])
     responsable = relationship("Persona", foreign_keys=[responsable_id])
@@ -248,6 +251,7 @@ class HistorialEstadoPiedra(Base):
     ubicacion_id = Column(Integer, ForeignKey("ubicaciones.id"), nullable=True)
     tallador_id = Column(Integer, ForeignKey("personas.id"), nullable=True)
     foto_url = Column(String(1024), nullable=True)
+    fotos_urls = Column(JSON, nullable=True)
     notas = Column(Text, nullable=True)
     fecha_actualizacion = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 

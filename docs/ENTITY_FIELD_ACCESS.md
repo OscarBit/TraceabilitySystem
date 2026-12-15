@@ -97,10 +97,13 @@
 | `peso_piedra_muestra_ct` | `rw` | `r` | `r` | `r` | `none` |
 | `estado_granel` | `rw` | `r` | `rw` | `r` | `r` |
 | `responsable_id` | `rw` | `r` | `r` | `none` | `none` |
+| `responsable_nombre` | `r` | `r` | `r` | `none` | `none` |
+| `cliente_nombre` | `r` | `r` | `none` | `r` | `none` |
 | `portador_id` | `rw` | `r` | `none` | `r` | `r` |
 | `portador_nombre` | `r` | `r` | `none` | `r` | `r` |
 | `portador_cedula` | `r` | `r` | `none` | `none` | `r` |
 | `fecha_registro` | `rw` | `r` | `r` | `r` | `r` |
+| `orden_fecha_recepcion` | `r` | `r` | `r` | `r` | `r` |
 | `qr_token` | `rw` | `r` | `r` | `none` | `none` |
 | `is_active` | `rw` | `r` | `r` | `r` | `r` |
 | `motivo_anulacion` | `rw` | `r` | `r` | `r` | `none` |
@@ -118,6 +121,9 @@
 | `piedras_generadas` | `r` | `r` | `r` | `none` | `none` |
 | `aprovechamiento_recortes` | `rw` | `rw` | `rw` | `r` | `r` |
 | `piedras_recortes` | `rw` | `rw` | `rw` | `r` | `r` |
+| `fecha_programada_desbaste` | `rw` | `rw` | `r` | `r` | `none` |
+| `fecha_aprobacion_talla` | `rw` | `rw` | `r` | `r` | `none` |
+| `aprobacion_talla_medio` | `rw` | `rw` | `r` | `r` | `none` |
 | `registros_recortes` | `r` | `r` | `r` | `none` | `none` |
 
 ## 4. `Piedra`
@@ -151,6 +157,7 @@
 | `ubicacion_id` | `rw` | `rw` | `r` | `none` | `none` |
 | `tallador_id` | `rw` | `rw` | `r` | `none` | `none` |
 | `foto_url` | `rw` | `rw` | `r` | `r` | `none` |
+| `fotos_urls` | `rw` | `rw` | `rw` | `r` | `none` |
 | `notas` | `rw` | `rw` | `r` | `r` | `none` |
 | `fecha_actualizacion` | `rw` | `rw` | `r` | `r` | `none` |
 
