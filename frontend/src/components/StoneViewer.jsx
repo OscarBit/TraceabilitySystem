@@ -9,6 +9,15 @@ import { fetchAuth } from '../utils/api';
 import { useToastStore } from '../store/useToastStore';
 
 const ESTADOS = ['Ingreso', 'Desbaste', 'Tallado', 'Entregado'];
+const TRATAMIENTO_TIPOS = [
+  'Aceite/Resina no endurecida',
+  'Resina endurecida',
+  'Aceite natural',
+  'Resina sintética',
+  'Otro',
+];
+
+const normalizeUrlList = (arr) => (Array.isArray(arr) ? Array.from(new Set(arr.filter(Boolean))) : []);
 
 const extractFotosUrls = (rec) => {
   if (!rec) return [];
@@ -199,6 +208,11 @@ export default function StoneViewer() {
         ...record,
         fotos_urls: fotosUrls,
         foto_url: fotosUrls[0] || record.foto_url || '',
+        requiere_tratamiento: Boolean(record.requiere_tratamiento),
+        tipos_tratamiento: normalizeUrlList(record.tipos_tratamiento),
+        peso_post_tratamiento_ct: record.peso_post_tratamiento_ct ?? '',
+        notas_tratamiento: record.notas_tratamiento || '',
+        fotos_tratamiento_urls: normalizeUrlList(record.fotos_tratamiento_urls),
       });
     } else {
       // Inherit if moving to a new state
@@ -214,7 +228,12 @@ export default function StoneViewer() {
         plan_corte: previousStateRecord.plan_corte || '',
         foto_url: inheritedFotos[0] || '',
         fotos_urls: inheritedFotos,
-        notas: ''
+        notas: '',
+        requiere_tratamiento: Boolean(previousStateRecord.requiere_tratamiento),
+        tipos_tratamiento: normalizeUrlList(previousStateRecord.tipos_tratamiento),
+        peso_post_tratamiento_ct: previousStateRecord.peso_post_tratamiento_ct ?? '',
+        notas_tratamiento: previousStateRecord.notas_tratamiento || '',
+        fotos_tratamiento_urls: normalizeUrlList(previousStateRecord.fotos_tratamiento_urls),
       });
     }
   };
@@ -349,6 +368,33 @@ export default function StoneViewer() {
     });
   };
 
+  const handleToggleTratamientoTipo = (tipo) => {
+    setFormData((prev) => {
+      const current = normalizeUrlList(prev.tipos_tratamiento);
+      const exists = current.includes(tipo);
+      return {
+        ...prev,
+        tipos_tratamiento: exists ? current.filter((t) => t !== tipo) : [...current, tipo],
+      };
+    });
+  };
+
+  const handleAddTratamientoPhoto = (url) => {
+    if (!url) return;
+    setFormData((prev) => {
+      const current = normalizeUrlList(prev.fotos_tratamiento_urls);
+      if (current.includes(url)) return prev;
+      return { ...prev, fotos_tratamiento_urls: [...current, url] };
+    });
+  };
+
+  const handleDiscardTratamientoPhoto = (urlToRemove) => {
+    setFormData((prev) => ({
+      ...prev,
+      fotos_tratamiento_urls: normalizeUrlList(prev.fotos_tratamiento_urls).filter((u) => u !== urlToRemove),
+    }));
+  };
+
   const handleSave = async () => {
     if (isSaving) return;
     const addToast = useToastStore.getState().addToast;
@@ -356,6 +402,7 @@ export default function StoneViewer() {
     try {
       const toNumOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
       const fotosUrls = extractFotosUrls(formData);
+      const reqTratamiento = Boolean(formData.requiere_tratamiento);
       const payload = {
         estado: activeTab,
         peso_ct: toNumOrNull(formData.peso_ct),
@@ -369,6 +416,11 @@ export default function StoneViewer() {
         foto_url: fotosUrls[0] || null,
         fotos_urls: fotosUrls,
         notas: formData.notas ?? null,
+        requiere_tratamiento: reqTratamiento,
+        tipos_tratamiento: reqTratamiento ? normalizeUrlList(formData.tipos_tratamiento) : [],
+        peso_post_tratamiento_ct: reqTratamiento ? toNumOrNull(formData.peso_post_tratamiento_ct) : null,
+        notas_tratamiento: reqTratamiento ? (formData.notas_tratamiento?.trim() || null) : null,
+        fotos_tratamiento_urls: reqTratamiento ? normalizeUrlList(formData.fotos_tratamiento_urls) : [],
         qr_token: qrToken || undefined,
       };
       const res = await fetchAuth(`/piedras/${piedraId}/estado`, {
@@ -835,6 +887,120 @@ export default function StoneViewer() {
           <textarea name="notas" value={formData.notas || ''} onChange={handleChange} disabled={effectiveReadOnly} className="w-full p-2.5 bg-input border border-border rounded-lg text-foreground h-24 resize-none disabled:opacity-50" />
         </div>
 
+        {/* Tratamiento (Desbaste, Tallado, Entregado) */}
+        {ESTADOS.indexOf(activeTab) >= 1 && (
+          <div className="col-span-1 md:col-span-2 border border-emerald-700/40 bg-emerald-950/20 rounded-xl p-4 space-y-4">
+            <label htmlFor="requiere-tratamiento-checkbox" className="flex items-center gap-2.5 text-sm font-semibold text-emerald-300 cursor-pointer select-none">
+              <input
+                id="requiere-tratamiento-checkbox"
+                type="checkbox"
+                checked={Boolean(formData.requiere_tratamiento)}
+                onChange={(e) => setFormData((prev) => ({ ...prev, requiere_tratamiento: e.target.checked }))}
+                disabled={effectiveReadOnly}
+                className="w-4 h-4 accent-emerald-500"
+              />
+              <span>¿Requiere tratamiento?</span>
+            </label>
+
+            {Boolean(formData.requiere_tratamiento) && (
+              <div className="space-y-4 pt-2 border-t border-emerald-800/40">
+                <div>
+                  <span className="text-xs font-semibold text-gray-300 block mb-2">Tipos de tratamiento (selección múltiple)</span>
+                  <div className="flex flex-wrap gap-3">
+                    {TRATAMIENTO_TIPOS.map((tipo) => {
+                      const checked = normalizeUrlList(formData.tipos_tratamiento).includes(tipo);
+                      return (
+                        <label
+                          key={tipo}
+                          className="flex items-center gap-2 text-xs text-gray-200 bg-gray-900/60 border border-gray-700 rounded-lg px-3 py-1.5 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleTratamientoTipo(tipo)}
+                            disabled={effectiveReadOnly}
+                            className="accent-emerald-500"
+                          />
+                          <span>{tipo}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="peso-post-tratamiento" className="text-xs font-semibold text-gray-300 block mb-1">
+                      Peso posterior al tratamiento (ct)
+                    </label>
+                    <input
+                      id="peso-post-tratamiento"
+                      type="number"
+                      step="0.01"
+                      name="peso_post_tratamiento_ct"
+                      value={formData.peso_post_tratamiento_ct ?? ''}
+                      onChange={handleChange}
+                      disabled={effectiveReadOnly}
+                      placeholder="Opcional"
+                      className="w-full p-2 bg-input border border-border rounded-lg text-foreground text-sm disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="notas-tratamiento" className="text-xs font-semibold text-gray-300 block mb-1">
+                      Notas de tratamiento
+                    </label>
+                    <textarea
+                      id="notas-tratamiento"
+                      name="notas_tratamiento"
+                      value={formData.notas_tratamiento || ''}
+                      onChange={handleChange}
+                      disabled={effectiveReadOnly}
+                      placeholder="Detalles opcionales del tratamiento..."
+                      className="w-full p-2 bg-input border border-border rounded-lg text-foreground text-sm h-16 resize-none disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-xs font-semibold text-gray-300 block mb-2">Fotos de tratamiento (opcional)</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {normalizeUrlList(formData.fotos_tratamiento_urls).map((url, idx) => (
+                      <div key={url} className="relative">
+                        <img
+                          src={resolveImgUrl(url)}
+                          alt={`Tratamiento ${activeTab} ${idx + 1}`}
+                          className="w-24 h-24 object-cover rounded-lg border border-emerald-600/50 bg-black"
+                        />
+                        {!effectiveReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleDiscardTratamientoPhoto(url)}
+                            aria-label={`Descartar foto tratamiento ${idx + 1}`}
+                            className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center shadow cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {!effectiveReadOnly && (
+                      <PhotoCaptureInput
+                        multiple
+                        value=""
+                        onChange={handleAddTratamientoPhoto}
+                        showPreview={false}
+                        allowRemove={false}
+                        compact
+                        uploadLabel="Subir Fotos de Tratamiento"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
       </div>
 
       {/* Footer / Actions */}
@@ -927,7 +1093,28 @@ export default function StoneViewer() {
                   <div>
                     <span className="font-bold text-blue-300">{h.estado_registrado}</span>
                     {h.peso_ct != null && <span className="ml-2 font-mono text-white">{h.peso_ct} ct</span>}
+                    {h.requiere_tratamiento && (
+                      <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">
+                        Tratamiento{Array.isArray(h.tipos_tratamiento) && h.tipos_tratamiento.length > 0 ? `: ${h.tipos_tratamiento.join(', ')}` : ''}
+                        {h.peso_post_tratamiento_ct != null ? ` · Post: ${h.peso_post_tratamiento_ct} ct` : ''}
+                      </span>
+                    )}
                     {h.notas && <p className="text-gray-300 mt-1">{h.notas}</p>}
+                    {h.requiere_tratamiento && h.notas_tratamiento && (
+                      <p className="text-emerald-200/90 mt-1">Tratamiento: {h.notas_tratamiento}</p>
+                    )}
+                    {Array.isArray(h.fotos_tratamiento_urls) && h.fotos_tratamiento_urls.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {h.fotos_tratamiento_urls.map((imgUrl, imgIdx) => (
+                          <img
+                            key={`trat-${imgUrl}-${imgIdx}`}
+                            src={resolveImgUrl(imgUrl)}
+                            alt={`Historial Tratamiento ${h.estado_registrado} ${imgIdx + 1}`}
+                            className="w-10 h-10 object-cover rounded border border-emerald-500/50 bg-black"
+                          />
+                        ))}
+                      </div>
+                    )}
                     {itemFotos.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {itemFotos.map((imgUrl, imgIdx) => (
