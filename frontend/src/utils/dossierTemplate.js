@@ -23,7 +23,20 @@ export function resolveMediaUrl(url) {
 
 export function buildInitialPhotos(dossier) {
   const fotos = dossier?.fotos || {};
-  const listFor = (arr) => (Array.isArray(arr) ? arr.filter(Boolean).map(resolveMediaUrl) : []);
+  const seen = new Set();
+  const listFor = (arr) => {
+    if (!Array.isArray(arr)) return [];
+    const result = [];
+    for (const raw of arr) {
+      if (!raw) continue;
+      const resolved = resolveMediaUrl(raw);
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        result.push(resolved);
+      }
+    }
+    return result;
+  };
 
   const ingresoList = listFor(fotos.ingreso_fotos_urls);
   const desbasteList = listFor(fotos.desbaste_fotos_urls);

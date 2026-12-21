@@ -407,9 +407,8 @@ describe('StoneViewer component', () => {
     const desbasteTab = await screen.findByRole('button', { name: /2\s*Desbaste/i });
     fireEvent.click(desbasteTab);
 
-    // Inherited 2 photos
-    expect(await screen.findByAltText('Piedra Desbaste 1')).toBeInTheDocument();
-    expect(screen.getByAltText('Piedra Desbaste 2')).toBeInTheDocument();
+    // Advancing to a new stage starts with 0 inherited photos (no cross-stage duplication)
+    expect(screen.queryByAltText(/Piedra Desbaste/i)).not.toBeInTheDocument();
 
     // Multiple file upload with partial failure
     const fileInput = document.querySelector('input[type="file"][multiple]');
@@ -419,12 +418,10 @@ describe('StoneViewer component', () => {
     fireEvent.change(fileInput, { target: { files: [goodFile, badFile] } });
 
     await waitFor(() => {
-      expect(screen.getByAltText('Piedra Desbaste 3')).toBeInTheDocument();
+      expect(screen.getByAltText('Piedra Desbaste 1')).toBeInTheDocument();
     });
 
-    // Discard all 3 photos -> []
-    fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
+    // Discard uploaded photo -> []
     fireEvent.click(screen.getByRole('button', { name: /Descartar fotografía 1/i }));
     expect(screen.queryByAltText(/Piedra Desbaste/i)).not.toBeInTheDocument();
 
@@ -505,9 +502,9 @@ describe('StoneViewer component', () => {
     const entregadoTab = await screen.findByRole('button', { name: /4\s*Entregado/i });
     fireEvent.click(entregadoTab);
 
-    // Before saving Entregado: capture controls and discard button are visible
+    // Before saving Entregado: capture controls are visible and stage starts without inherited photos
     expect(await screen.findByText(/Subir Fotos/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Descartar fotografía 1/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Descartar fotografía 1/i })).not.toBeInTheDocument();
 
     const fileInput = document.querySelector('input[type="file"][multiple]');
     fireEvent.change(fileInput, {
@@ -515,8 +512,9 @@ describe('StoneViewer component', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByAltText('Piedra Entregado 2')).toBeInTheDocument();
+      expect(screen.getByAltText('Piedra Entregado 1')).toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: /Descartar fotografía 1/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Guardar Estado: Entregado/i }));
 
@@ -527,7 +525,7 @@ describe('StoneViewer component', () => {
       expect(postCall).toBeTruthy();
       const body = JSON.parse(postCall[1].body);
       expect(body.estado).toBe('Entregado');
-      expect(body.fotos_urls).toEqual(['/uploads/tall1.webp', '/uploads/ent1.webp']);
+      expect(body.fotos_urls).toEqual(['/uploads/ent1.webp']);
     });
 
     // After saving Entregado: RN-03 locks editing and photo controls

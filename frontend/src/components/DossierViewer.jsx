@@ -12,14 +12,14 @@ import {
 
 function buildStonePhotoGroups(dossier) {
   const fotos = dossier?.fotos || {};
+  const globalSeen = new Set();
   const normalizeList = (items) => {
-    const seen = new Set();
     const result = [];
     for (const raw of items) {
       if (!raw) continue;
       const resolved = resolveMediaUrl(raw);
-      if (resolved && !seen.has(resolved)) {
-        seen.add(resolved);
+      if (resolved && !globalSeen.has(resolved)) {
+        globalSeen.add(resolved);
         result.push(resolved);
       }
     }

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed (CR-2026-018 — Eliminación de Redundancia y Herencia de Fotos entre Etapas)
+- **Frontend (`StoneViewer.jsx`, `DossierViewer.jsx`, `dossierTemplate.js`)**:
+  - `StoneViewer.jsx` (`loadFormDataForState`) deja de heredar `fotos_urls` y `foto_url` de la etapa anterior al avanzar de estado, iniciando cada nueva etapa con lista de fotos vacía.
+  - `buildStonePhotoGroups` (`DossierViewer.jsx`) y `buildInitialPhotos` (`dossierTemplate.js`) deduplican cronológicamente entre etapas (`Ingreso` → `Desbaste` → `Tallado` → `Tratamiento` → `Entregado`) para que el modal *"Elegir de la piedra"* y los slots iniciales muestren únicamente las fotos propias de cada etapa, incluso en registros históricos que ya tenían fotos heredadas.
+
 ### Added / Changed (CR-2026-017 — Página Dedicada de Entrega y Cierre con 3 Fotos en Dossier)
 - **Frontend (`frontend/src/utils/dossierTemplate.js`, `frontend/src/components/DossierViewer.jsx`, `frontend/src/components/DossierViewer.test.jsx`)**:
   - Agregada la página final **ENTREGA Y CIERRE** (siempre presente: Página 4 de 4 sin tratamiento, o Página 5 de 5 con tratamiento) con 3 espacios fotográficos en la misma disposición de la portada (1 principal frontal grande + 2 secundarias apiladas: lateral/cono y posterior/desde atrás) y el bloque de **Especificaciones de Cierre**.

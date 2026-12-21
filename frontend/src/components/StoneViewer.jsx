@@ -215,9 +215,8 @@ export default function StoneViewer() {
         fotos_tratamiento_urls: normalizeUrlList(record.fotos_tratamiento_urls),
       });
     } else {
-      // Inherit if moving to a new state
+      // Inherit metadata (not stage photos) if moving to a new state
       const previousStateRecord = historyArray.length > 0 ? historyArray[historyArray.length - 1] : {};
-      const inheritedFotos = extractFotosUrls(previousStateRecord);
       setFormData({
         peso_ct: previousStateRecord.peso_ct || '',
         longitud_mm: previousStateRecord.longitud_mm || '',
@@ -226,8 +225,8 @@ export default function StoneViewer() {
         proceso_id: previousStateRecord.proceso_id || '',
         ubicacion_id: previousStateRecord.ubicacion_id || '',
         plan_corte: previousStateRecord.plan_corte || '',
-        foto_url: inheritedFotos[0] || '',
-        fotos_urls: inheritedFotos,
+        foto_url: '',
+        fotos_urls: [],
         notas: '',
         requiere_tratamiento: Boolean(previousStateRecord.requiere_tratamiento),
         tipos_tratamiento: normalizeUrlList(previousStateRecord.tipos_tratamiento),

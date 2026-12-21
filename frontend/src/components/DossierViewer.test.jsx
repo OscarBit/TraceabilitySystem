@@ -339,4 +339,44 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     expect(screen.getByAltText('Resultado Desbastado')).toHaveAttribute('src', '/uploads/desb2.webp');
     expect(screen.getByAltText('Detalle de Desbaste')).toHaveAttribute('src', '/uploads/desb3.webp');
   });
+
+  it('deduplicates inherited stage photos in Elegir de la piedra modal across Ingreso, Desbaste and Tallado', async () => {
+    vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...MOCK_DOSSIER,
+        fotos: {
+          ingreso_fotos_urls: ['/uploads/ing1.webp'],
+          desbaste_fotos_urls: ['/uploads/ing1.webp', '/uploads/desb1.webp'],
+          tallado_fotos_urls: ['/uploads/ing1.webp', '/uploads/desb1.webp', '/uploads/tall1.webp'],
+          entregado_fotos_urls: [],
+          lote_foto_url: '/uploads/ing1.webp',
+          recorte_foto_url: null,
+        },
+      }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1/dossier']}>
+        <Routes>
+          <Route path="/trazabilidad/:id/dossier" element={<DossierViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/ETAPA 01 \| ESTADO NATURAL/i)).toBeInTheDocument();
+    });
+
+    const pickerButtons = screen.getAllByRole('button', { name: /Elegir de la piedra/i });
+    fireEvent.click(pickerButtons[1]);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ingreso 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Desbaste 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desbaste 2' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tallado 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tallado 2' })).not.toBeInTheDocument();
+  });
 });

@@ -13,6 +13,8 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-018 — Eliminación de Herencia y Redundancia de Fotos entre Etapas (Dec 2026)**:
+  - Stopped `StoneViewer.jsx` from inheriting `fotos_urls`/`foto_url` from the previous stage when advancing to a new stage, and added chronological cross-stage deduplication in `buildStonePhotoGroups` (`DossierViewer.jsx`) and `buildInitialPhotos` (`dossierTemplate.js`) so existing stones never show redundant earlier-stage photos in `Desbaste`, `Tallado`, or `Entregado` while keeping backend `/dossier` backward-compatible.
 - **CR-2026-017 — Página de Entrega y Cierre con 3 Fotos en Dossier (Dec 2026)**:
   - Added a dedicated final **ENTREGA Y CIERRE** page (always present: 4 pages without treatment, 5 pages with treatment) featuring 3 photo slots laid out like Page 1 (1 large frontal primary + 2 smaller stacked lateral/cone and rear) plus `Especificaciones de Cierre`, standardized Page 2 (`Recorte y Desbaste`) to the same 3-photo layout (`fig2_1` + `fig2_2`/`fig2_3`), keeping Page 3 (`Talla Terminada`) uncluttered and Page 4 (`Talla con Tratamiento`) as the sole optional page.
 - **CR-2026-016-B / ADR-011 — Tratamiento en Piedras (+10% `RN-02`), Selector de Fotos y Dossier Dinámico (Dec 2026)**:
