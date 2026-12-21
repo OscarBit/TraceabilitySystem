@@ -28,13 +28,14 @@ export function buildInitialPhotos(dossier) {
   const ingresoList = listFor(fotos.ingreso_fotos_urls);
   const desbasteList = listFor(fotos.desbaste_fotos_urls);
   const talladoList = listFor(fotos.tallado_fotos_urls);
+  const tratamientoList = listFor(dossier?.fotos_tratamiento_urls || fotos.tratamiento_fotos_urls);
   const entregadoList = listFor(fotos.entregado_fotos_urls);
 
-  const ingreso = resolveMediaUrl(fotos.ingreso_foto_url || '') || ingresoList[0] || resolveMediaUrl(fotos.lote_foto_url || '');
+  const ingreso = resolveMediaUrl(fotos.ingreso_foto_url || '') || ingresoList[0] || resolveMediaUrl(fotos.lote_foto_url || '') || '';
   const recorte = resolveMediaUrl(fotos.recorte_foto_url || '');
-  const desbaste = resolveMediaUrl(fotos.desbaste_foto_url || '') || desbasteList[0] || '';
-  const tallado = resolveMediaUrl(fotos.tallado_foto_url || '') || talladoList[0] || '';
-  const entregado = resolveMediaUrl(fotos.entregado_foto_url || '') || entregadoList[0] || tallado || '';
+  const desbaste = resolveMediaUrl(fotos.desbaste_foto_url || '');
+  const tallado = resolveMediaUrl(fotos.tallado_foto_url || '');
+  const entregado = resolveMediaUrl(fotos.entregado_foto_url || '');
 
   const slot = (src, fit = 'cover') => ({
     src,
@@ -46,13 +47,13 @@ export function buildInitialPhotos(dossier) {
 
   return {
     fig1_1: slot(ingreso, 'cover'),
-    fig1_2: slot(recorte || ingresoList[1] || '', 'cover'),
-    fig1_3: slot(recorte || ingresoList[2] || desbaste, 'cover'),
-    fig2_1: slot(recorte || desbasteList[1] || desbaste, 'cover'),
-    fig2_2: slot(desbaste, 'cover'),
-    fig3_1: slot(tallado, 'cover'),
-    fig4_1: slot(entregado, 'contain'),
-    fig4_2: slot(entregadoList[1] || talladoList[1] || '', 'contain'),
+    fig1_2: slot(ingresoList[1] || '', 'cover'),
+    fig1_3: slot(ingresoList[2] || recorte || '', 'cover'),
+    fig2_1: slot(desbasteList[0] || desbaste || '', 'cover'),
+    fig2_2: slot(desbasteList[1] || '', 'cover'),
+    fig3_1: slot(talladoList[0] || tallado || '', 'cover'),
+    fig4_1: slot(tratamientoList[0] || entregadoList[0] || entregado || '', 'contain'),
+    fig4_2: slot(tratamientoList[1] || entregadoList[1] || '', 'contain'),
   };
 }
 

@@ -535,4 +535,93 @@ describe('StoneViewer component', () => {
     expect(screen.queryByRole('button', { name: /Descartar fotografía/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Habilitar edición/i })).not.toBeInTheDocument();
   });
+
+  it('captures treatment fields in Tallado, inherits them from Desbaste, and displays treatment in history', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url.includes('/detalle')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'TRZ-2026-007-001',
+            lote_id: 'TRZ-2026-007',
+            estado_actual: 'Desbaste',
+            peso_ct: 4.5,
+            recortes: [],
+            lote_estado: 'EnProceso',
+            lote_is_active: 1,
+          }),
+        };
+      }
+      if (url.includes('/historial')) {
+        return {
+          ok: true,
+          json: async () => [
+            { id: 1, estado_registrado: 'Ingreso', peso_ct: 5.0 },
+            {
+              id: 2,
+              estado_registrado: 'Desbaste',
+              peso_ct: 4.5,
+              requiere_tratamiento: true,
+              tipos_tratamiento: ['Aceite/Resina no endurecida'],
+              notas_tratamiento: 'Pre-tratamiento en desbaste',
+            },
+          ],
+        };
+      }
+      if (url.includes('/estado') && opts?.method === 'POST') {
+        const parsed = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({
+            id: 3,
+            estado_registrado: 'Tallado',
+            ...parsed,
+          }),
+        };
+      }
+      return { ok: true, json: async () => [] };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-007-001']}>
+        <Routes>
+          <Route path="/trazabilidad/:id" element={<StoneViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    // History should show Desbaste treatment info
+    expect(await screen.findByText(/Tratamiento: Pre-tratamiento en desbaste/i)).toBeInTheDocument();
+
+    // Advance to Tallado tab
+    fireEvent.click(screen.getByRole('button', { name: /3\s*Tallado/i }));
+
+    // Inherited requiere_tratamiento & Aceite/Resina no endurecida
+    const reqCheckbox = await screen.findByLabelText(/¿Requiere tratamiento\?/i);
+    expect(reqCheckbox).toBeChecked();
+    expect(screen.getByLabelText(/Aceite\/Resina no endurecida/i)).toBeChecked();
+
+    // Select an additional treatment type, weight, and notes
+    fireEvent.click(screen.getByLabelText(/Resina endurecida/i));
+    fireEvent.change(screen.getByLabelText(/Peso posterior al tratamiento \(ct\)/i), {
+      target: { value: '4.65' },
+    });
+    fireEvent.change(screen.getByLabelText(/Notas de tratamiento/i), {
+      target: { value: 'Sellado final con resina' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Guardar Estado: Tallado/i }));
+
+    await waitFor(() => {
+      const postCall = fetchSpy.mock.calls.find(
+        ([u, o]) => u.includes('/estado') && o?.method === 'POST'
+      );
+      expect(postCall).toBeTruthy();
+      const body = JSON.parse(postCall[1].body);
+      expect(body.requiere_tratamiento).toBe(true);
+      expect(body.tipos_tratamiento).toEqual(['Aceite/Resina no endurecida', 'Resina endurecida']);
+      expect(body.peso_post_tratamiento_ct).toBe(4.65);
+      expect(body.notas_tratamiento).toBe('Sellado final con resina');
+    });
+  });
 });
