@@ -669,12 +669,12 @@ export default function DossierViewer() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-6 my-3 flex-1 min-h-0">
-              <div className="flex flex-col h-full min-h-0">
+            <div className="grid grid-cols-12 gap-4 flex-1 min-h-0 my-3">
+              <div className="col-span-7 flex flex-col h-full min-h-0">
                 <PhotoSlot
                   slotKey="fig2_1"
                   label="Ejecución del Recorte en Disco"
-                  hint="Haz clic para insertar la foto izquierda de la Página 2"
+                  hint="Haz clic para insertar la foto principal de la Página 2"
                   photo={photos.fig2_1}
                   onChangePhoto={handlePhotoChange}
                   onResetPhoto={handlePhotoReset}
@@ -686,18 +686,31 @@ export default function DossierViewer() {
                 </div>
               </div>
 
-              <div className="flex flex-col h-full min-h-0">
-                <PhotoSlot
-                  slotKey="fig2_2"
-                  label="Resultado Desbastado"
-                  hint="Haz clic para insertar la foto derecha de la Página 2"
-                  photo={photos.fig2_2}
-                  onChangePhoto={handlePhotoChange}
-                  onResetPhoto={handlePhotoReset}
-                  onOpenPicker={setPickerSlotKey}
-                />
-                <div className="mt-2 flex justify-between items-center text-[10px] text-gray-500 border-t border-gray-200 pt-1.5 shrink-0">
-                  <span className="font-semibold text-[#043927] uppercase" contentEditable suppressContentEditableWarning>FIG 2.2 — Preforma Desbastada</span>
+              <div className="col-span-5 flex flex-col gap-3 h-full min-h-0">
+                <div className="flex-1 flex flex-col min-h-0">
+                  <PhotoSlot
+                    slotKey="fig2_2"
+                    label="Resultado Desbastado"
+                    hint="Clic para subir foto superior der. (Pág. 2)"
+                    photo={photos.fig2_2}
+                    onChangePhoto={handlePhotoChange}
+                    onResetPhoto={handlePhotoReset}
+                    onOpenPicker={setPickerSlotKey}
+                  />
+                </div>
+                <div className="flex-1 flex flex-col min-h-0">
+                  <PhotoSlot
+                    slotKey="fig2_3"
+                    label="Detalle de Desbaste"
+                    hint="Clic para subir foto inferior der. (Pág. 2)"
+                    photo={photos.fig2_3}
+                    onChangePhoto={handlePhotoChange}
+                    onResetPhoto={handlePhotoReset}
+                    onOpenPicker={setPickerSlotKey}
+                  />
+                </div>
+                <div className="mt-0.5 flex justify-between items-center text-[10px] text-gray-500 border-t border-gray-200 pt-1.5 shrink-0">
+                  <span className="font-semibold text-[#043927] uppercase" contentEditable suppressContentEditableWarning>FIG 2.2 / 2.3 — Preforma Desbastada</span>
                   <span contentEditable suppressContentEditableWarning>{desbasteStr}</span>
                 </div>
               </div>

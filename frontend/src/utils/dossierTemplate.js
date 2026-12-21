@@ -51,6 +51,7 @@ export function buildInitialPhotos(dossier) {
     fig1_3: slot(ingresoList[2] || recorte || '', 'cover'),
     fig2_1: slot(desbasteList[0] || desbaste || '', 'cover'),
     fig2_2: slot(desbasteList[1] || '', 'cover'),
+    fig2_3: slot(desbasteList[2] || '', 'cover'),
     fig3_1: slot(talladoList[0] || tallado || '', 'cover'),
     fig4_1: slot(tratamientoList[0] || '', 'contain'),
     fig4_2: slot(tratamientoList[1] || '', 'contain'),

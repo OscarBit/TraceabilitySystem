@@ -69,6 +69,7 @@ describe('buildInitialPhotos (strict stage isolation)', () => {
     expect(photos.fig1_3.src).toBe('');
     expect(photos.fig2_1.src).toBe('/uploads/desb1.webp');
     expect(photos.fig2_2.src).toBe('');
+    expect(photos.fig2_3.src).toBe('');
     expect(photos.fig3_1.src).toBe('/uploads/tall1.webp');
     expect(photos.fig4_1.src).toBe('');
     expect(photos.fig4_2.src).toBe('');
@@ -314,7 +315,7 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
           ...MOCK_DOSSIER.fotos,
           recorte_foto_url: null,
           ingreso_fotos_urls: ['/uploads/ing1.webp', '/uploads/ing2.webp', '/uploads/ing3.webp'],
-          desbaste_fotos_urls: ['/uploads/desb1.webp', '/uploads/desb2.webp'],
+          desbaste_fotos_urls: ['/uploads/desb1.webp', '/uploads/desb2.webp', '/uploads/desb3.webp'],
           tallado_fotos_urls: ['/uploads/tall1.webp', '/uploads/tall2.webp'],
           entregado_fotos_urls: ['/uploads/ent1.webp', '/uploads/ent2.webp'],
         },
@@ -336,5 +337,6 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     expect(screen.getByAltText('Inspección y Ejes de Corte')).toHaveAttribute('src', '/uploads/ing2.webp');
     expect(screen.getByAltText('Ejecución del Recorte en Disco')).toHaveAttribute('src', '/uploads/desb1.webp');
     expect(screen.getByAltText('Resultado Desbastado')).toHaveAttribute('src', '/uploads/desb2.webp');
+    expect(screen.getByAltText('Detalle de Desbaste')).toHaveAttribute('src', '/uploads/desb3.webp');
   });
 });
