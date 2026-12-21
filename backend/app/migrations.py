@@ -64,6 +64,16 @@ def run_non_destructive_migrations(engine: Engine) -> None:
             hist_cols = {col["name"] for col in inspector.get_columns("historial_estados_piedra")}
             if "fotos_urls" not in hist_cols:
                 conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN fotos_urls JSON"))
+            if "requiere_tratamiento" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN requiere_tratamiento BOOLEAN NOT NULL DEFAULT 0"))
+            if "tipos_tratamiento" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN tipos_tratamiento JSON"))
+            if "peso_post_tratamiento_ct" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN peso_post_tratamiento_ct FLOAT"))
+            if "notas_tratamiento" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN notas_tratamiento TEXT"))
+            if "fotos_tratamiento_urls" not in hist_cols:
+                conn.execute(text("ALTER TABLE historial_estados_piedra ADD COLUMN fotos_tratamiento_urls JSON"))
 
         if "ordenes_trabajo" in inspector.get_table_names():
             ot_cols = {col["name"] for col in inspector.get_columns("ordenes_trabajo")}

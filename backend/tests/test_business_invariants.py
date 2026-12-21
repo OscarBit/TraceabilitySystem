@@ -996,4 +996,141 @@ def test_rn15_admin_revert_and_direct_edit(
     ).status_code == 403
 
 
+def test_rn02_peso_tratamiento_tolerancia_10_porciento(
+    client, test_db, auth_headers_admin, auth_headers_operador
+):
+    port_id = _ensure_portador_bi(test_db)
+    lote_res = client.post(
+        "/lotes/",
+        json={
+            "cliente_id": 1,
+            "responsable_id": 1,
+            "portador_id": port_id,
+            "cantidad_piedras": 1,
+            "peso_total_ct": 20.0,
+            "tipo_piedra": "Esmeralda",
+            "calidad": "Fina",
+        },
+        headers=auth_headers_admin,
+    )
+    assert lote_res.status_code == 200
+    lote_id = lote_res.json()["id"]
+
+    qr_res = client.get(f"/lotes/{lote_id}/piedras-qr", headers=auth_headers_admin)
+    assert qr_res.status_code == 200
+    p1_id = qr_res.json()[0]["id"]
+    p1_qr = qr_res.json()[0]["qr_token"]
+
+    # Ingreso: 10.0 ct
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={"estado": "Ingreso", "peso_ct": 10.0, "qr_token": p1_qr},
+        headers=auth_headers_operador,
+    ).status_code == 200
+
+    # Sin tratamiento: cualquier aumento > 0% debe rechazarse (RN-02)
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Desbaste",
+            "peso_ct": 10.5,
+            "requiere_tratamiento": False,
+            "qr_token": p1_qr,
+        },
+        headers=auth_headers_operador,
+    ).status_code == 400
+
+    # Con tratamiento: hasta +10% (10.0 * 1.10 = 11.0 ct) permitido; deduplica tipos y fotos
+    res_desb = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Desbaste",
+            "peso_ct": 11.0,
+            "requiere_tratamiento": True,
+            "tipos_tratamiento": [
+                "Aceite/Resina no endurecida",
+                "Aceite/Resina no endurecida",
+                "Resina endurecida",
+            ],
+            "notas_tratamiento": "Aceite inicial",
+            "fotos_tratamiento_urls": ["/uploads/trat1.webp", "/uploads/trat1.webp"],
+            "qr_token": p1_qr,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_desb.status_code == 200
+    body_desb = res_desb.json()
+    assert body_desb["requiere_tratamiento"] is True
+    assert body_desb["tipos_tratamiento"] == ["Aceite/Resina no endurecida", "Resina endurecida"]
+    assert body_desb["fotos_tratamiento_urls"] == ["/uploads/trat1.webp"]
+
+    # Al avanzar a Tallado sin enviar requiere_tratamiento, hereda True y tipos_tratamiento
+    # Rechaza > +10% respecto al peso anterior (11.0 * 1.10 = 12.1 ct)
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Tallado",
+            "peso_ct": 12.11,
+            "qr_token": p1_qr,
+        },
+        headers=auth_headers_operador,
+    ).status_code == 400
+
+    # Rechaza peso_post_tratamiento_ct > +10%
+    assert client.post(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Tallado",
+            "peso_ct": 11.0,
+            "peso_post_tratamiento_ct": 12.15,
+            "qr_token": p1_qr,
+        },
+        headers=auth_headers_operador,
+    ).status_code == 400
+
+    # Acepta peso_post_tratamiento_ct dentro de +10% (12.1 ct) y hereda tratamiento
+    res_tall = client.post(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Tallado",
+            "peso_ct": 11.0,
+            "peso_post_tratamiento_ct": 12.1,
+            "qr_token": p1_qr,
+        },
+        headers=auth_headers_operador,
+    )
+    assert res_tall.status_code == 200
+    body_tall = res_tall.json()
+    assert body_tall["requiere_tratamiento"] is True
+    assert body_tall["tipos_tratamiento"] == ["Aceite/Resina no endurecida", "Resina endurecida"]
+    assert body_tall["peso_post_tratamiento_ct"] == 12.1
+
+    # Admin PUT /piedras/{id}/estado también respeta tolerancia +10%
+    assert client.put(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Tallado",
+            "peso_ct": 11.0,
+            "peso_post_tratamiento_ct": 12.2,
+            "requiere_tratamiento": True,
+        },
+        headers=auth_headers_admin,
+    ).status_code == 400
+
+    res_put = client.put(
+        f"/piedras/{p1_id}/estado",
+        json={
+            "estado": "Tallado",
+            "peso_ct": 11.0,
+            "peso_post_tratamiento_ct": 12.05,
+            "requiere_tratamiento": True,
+            "notas_tratamiento": "Ajuste post-tratamiento",
+        },
+        headers=auth_headers_admin,
+    )
+    assert res_put.status_code == 200
+    assert res_put.json()["peso_post_tratamiento_ct"] == 12.05
+
+
+
 

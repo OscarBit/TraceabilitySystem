@@ -332,6 +332,11 @@ class PiedraEstadoUpdate(BaseModel):
     foto_url: Optional[str] = None
     fotos_urls: Optional[List[str]] = None
     notas: Optional[str] = None
+    requiere_tratamiento: Optional[bool] = None
+    tipos_tratamiento: Optional[List[str]] = None
+    peso_post_tratamiento_ct: Optional[float] = Field(default=None, ge=0)
+    notas_tratamiento: Optional[str] = None
+    fotos_tratamiento_urls: Optional[List[str]] = None
     qr_token: Optional[str] = None
 
     @field_validator("foto_url")
@@ -342,6 +347,34 @@ class PiedraEstadoUpdate(BaseModel):
     @field_validator("fotos_urls")
     @classmethod
     def check_fotos_urls(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        deduped: List[str] = []
+        seen: set[str] = set()
+        for item in v:
+            cleaned = validate_safe_foto_url(item)
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                deduped.append(cleaned)
+        return deduped
+
+    @field_validator("tipos_tratamiento")
+    @classmethod
+    def check_tipos_tratamiento(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        deduped: List[str] = []
+        seen: set[str] = set()
+        for item in v:
+            cleaned = item.strip() if isinstance(item, str) else ""
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                deduped.append(cleaned)
+        return deduped
+
+    @field_validator("fotos_tratamiento_urls")
+    @classmethod
+    def check_fotos_tratamiento_urls(cls, v: Optional[List[str]]) -> Optional[List[str]]:
         if v is None:
             return None
         deduped: List[str] = []
@@ -402,6 +435,11 @@ class PiedraDossierResponse(BaseModel):
     notas: dict[str, Optional[str]] = {}
     fechas: dict[str, Optional[datetime]] = {}
     fotos: DossierFotosResponse
+    requiere_tratamiento: bool = False
+    tipos_tratamiento: List[str] = []
+    peso_post_tratamiento_ct: Optional[float] = None
+    notas_tratamiento: Optional[str] = None
+    fotos_tratamiento_urls: List[str] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -475,6 +513,11 @@ class HistorialEstadoResponse(BaseModel):
     foto_url: Optional[str]
     fotos_urls: Optional[List[str]] = []
     notas: Optional[str]
+    requiere_tratamiento: Optional[bool] = False
+    tipos_tratamiento: Optional[List[str]] = []
+    peso_post_tratamiento_ct: Optional[float] = None
+    notas_tratamiento: Optional[str] = None
+    fotos_tratamiento_urls: Optional[List[str]] = []
     fecha_actualizacion: datetime
 
     model_config = ConfigDict(from_attributes=True)

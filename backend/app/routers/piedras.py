@@ -132,6 +132,62 @@ def _extract_stage_fotos(hist: Optional[HistorialEstadoPiedra]) -> list[str]:
     return []
 
 
+def _dedupe_str_list(items: Optional[list[str]]) -> list[str]:
+    if not items:
+        return []
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        cleaned = item.strip() if isinstance(item, str) else ""
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            deduped.append(cleaned)
+    return deduped
+
+
+def _max_peso_permitido(peso_ref: float, requiere_tratamiento: bool) -> float:
+    return round(peso_ref * 1.10, 4) if requiere_tratamiento else round(peso_ref, 4)
+
+
+def _resolve_tratamiento_para_estado(
+    data: PiedraEstadoUpdate,
+    ref_hist: Optional[HistorialEstadoPiedra],
+    preserve_existing_photos: bool = False,
+) -> tuple[bool, list[str], list[str]]:
+    if data.requiere_tratamiento is None:
+        req_trat = bool(ref_hist.requiere_tratamiento) if ref_hist else False
+    else:
+        req_trat = bool(data.requiere_tratamiento)
+
+    if data.tipos_tratamiento is not None:
+        tipos = _dedupe_str_list(data.tipos_tratamiento)
+    elif req_trat and ref_hist and ref_hist.tipos_tratamiento:
+        tipos = _dedupe_str_list(ref_hist.tipos_tratamiento)
+    else:
+        tipos = []
+
+    if data.fotos_tratamiento_urls is not None:
+        fotos_trat = _dedupe_str_list(data.fotos_tratamiento_urls)
+    elif preserve_existing_photos and ref_hist and ref_hist.fotos_tratamiento_urls:
+        fotos_trat = _dedupe_str_list(ref_hist.fotos_tratamiento_urls)
+    else:
+        fotos_trat = []
+
+    return req_trat, tipos, fotos_trat
+
+
+def _validate_rn02_peso(
+    peso_valor: Optional[float],
+    peso_ref: Optional[float],
+    requiere_tratamiento: bool,
+    error_detail: str,
+) -> None:
+    if peso_valor is None or peso_ref is None:
+        return
+    if round(peso_valor, 4) > _max_peso_permitido(peso_ref, requiere_tratamiento):
+        raise HTTPException(status_code=400, detail=error_detail)
+
+
 def _serialize_historial_item(hist: HistorialEstadoPiedra) -> dict[str, Any]:
     """Serializa un registro de historial normalizando fotos_urls en registros legacy."""
     fotos_urls = _extract_stage_fotos(hist)
@@ -151,6 +207,11 @@ def _serialize_historial_item(hist: HistorialEstadoPiedra) -> dict[str, Any]:
         "foto_url": foto_url,
         "fotos_urls": fotos_urls,
         "notas": hist.notas,
+        "requiere_tratamiento": bool(hist.requiere_tratamiento),
+        "tipos_tratamiento": list(hist.tipos_tratamiento) if hist.tipos_tratamiento is not None else [],
+        "peso_post_tratamiento_ct": hist.peso_post_tratamiento_ct,
+        "notas_tratamiento": hist.notas_tratamiento,
+        "fotos_tratamiento_urls": list(hist.fotos_tratamiento_urls) if hist.fotos_tratamiento_urls is not None else [],
         "fecha_actualizacion": hist.fecha_actualizacion,
     }
 
@@ -264,8 +325,11 @@ def update_piedra_estado(
             )
 
     latest_hist = get_latest_historial(db, id)
+    req_trat, tipos_tratamiento, fotos_tratamiento_urls = _resolve_tratamiento_para_estado(
+        data, latest_hist
+    )
 
-    if data.peso_ct is not None:
+    if data.peso_ct is not None or data.peso_post_tratamiento_ct is not None:
         if data.estado != EstadoPiedra.Ingreso:
             ingreso_hist = (
                 db.query(HistorialEstadoPiedra)
@@ -276,21 +340,49 @@ def update_piedra_estado(
                 .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
                 .first()
             )
-            if ingreso_hist and ingreso_hist.peso_ct is not None:
-                if round(data.peso_ct, 4) > round(ingreso_hist.peso_ct, 4):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"El peso no puede ser mayor al de Ingreso ({ingreso_hist.peso_ct} ct)",
-                    )
-
-        if latest_hist and latest_hist.peso_ct is not None:
-            if round(data.peso_ct, 4) > round(latest_hist.peso_ct, 4):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"El peso no puede aumentar respecto al último peso registrado ({latest_hist.peso_ct} ct)",
+            if ingreso_hist and ingreso_hist.peso_ct is not None and not req_trat:
+                _validate_rn02_peso(
+                    data.peso_ct,
+                    ingreso_hist.peso_ct,
+                    False,
+                    f"El peso no puede ser mayor al de Ingreso ({ingreso_hist.peso_ct} ct)",
+                )
+                _validate_rn02_peso(
+                    data.peso_post_tratamiento_ct,
+                    ingreso_hist.peso_ct,
+                    False,
+                    f"El peso post-tratamiento no puede ser mayor al de Ingreso ({ingreso_hist.peso_ct} ct)",
                 )
 
-        _validate_lote_weight_limit(db, lote, id, data.peso_ct)
+        peso_ref = (
+            latest_hist.peso_ct
+            if latest_hist and latest_hist.peso_ct is not None
+            else (ingreso_hist.peso_ct if data.estado != EstadoPiedra.Ingreso and ingreso_hist else None)
+        )
+        if peso_ref is not None:
+            _validate_rn02_peso(
+                data.peso_ct,
+                peso_ref,
+                req_trat,
+                f"El peso no puede superar el límite permitido respecto al último peso registrado ({peso_ref} ct)",
+            )
+            _validate_rn02_peso(
+                data.peso_post_tratamiento_ct,
+                peso_ref,
+                req_trat,
+                f"El peso post-tratamiento no puede superar el límite permitido respecto al último peso registrado ({peso_ref} ct)",
+            )
+
+        if data.peso_ct is not None and data.peso_post_tratamiento_ct is not None:
+            _validate_rn02_peso(
+                data.peso_post_tratamiento_ct,
+                data.peso_ct,
+                req_trat,
+                f"El peso post-tratamiento no puede superar el límite permitido respecto al peso de la etapa ({data.peso_ct} ct)",
+            )
+
+        if data.peso_ct is not None:
+            _validate_lote_weight_limit(db, lote, id, data.peso_ct)
 
     # RN-04: Resuelve desde Proceso si llega proceso_id, o hereda "plan_corte" de Ingreso en Desbaste
     plan_corte = _resolve_plan_corte_para_estado(
@@ -315,6 +407,11 @@ def update_piedra_estado(
         foto_url=foto_url,
         fotos_urls=fotos_urls,
         notas=data.notas,
+        requiere_tratamiento=req_trat,
+        tipos_tratamiento=tipos_tratamiento,
+        peso_post_tratamiento_ct=data.peso_post_tratamiento_ct,
+        notas_tratamiento=data.notas_tratamiento,
+        fotos_tratamiento_urls=fotos_tratamiento_urls,
     )
 
     db.add(nuevo_historial)
@@ -395,33 +492,6 @@ def edit_piedra_estado_actual(
             detail="La edición directa solo aplica al estado actual de la piedra",
         )
 
-    if data.peso_ct is not None:
-        if data.estado != EstadoPiedra.Ingreso:
-            idx_actual = ESTADOS_ORDEN.index(data.estado)
-            estados_anteriores = ESTADOS_ORDEN[:idx_actual]
-            prev_hist = (
-                db.query(HistorialEstadoPiedra)
-                .filter(
-                    HistorialEstadoPiedra.piedra_id == id,
-                    HistorialEstadoPiedra.estado_registrado.in_(estados_anteriores),
-                    HistorialEstadoPiedra.peso_ct.isnot(None),
-                )
-                .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
-                .first()
-            )
-            if prev_hist and prev_hist.peso_ct is not None:
-                if round(data.peso_ct, 4) > round(prev_hist.peso_ct, 4):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"El peso no puede superar el registrado en {prev_hist.estado_registrado.value} ({prev_hist.peso_ct} ct)",
-                    )
-
-        _validate_lote_weight_limit(db, lote, id, data.peso_ct)
-
-    plan_corte = _resolve_plan_corte_para_estado(
-        db, id, data.estado, data.plan_corte, data.proceso_id
-    )
-
     hist = (
         db.query(HistorialEstadoPiedra)
         .filter(
@@ -430,6 +500,55 @@ def edit_piedra_estado_actual(
         )
         .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
         .first()
+    )
+
+    prev_hist = None
+    if data.estado != EstadoPiedra.Ingreso:
+        idx_actual = ESTADOS_ORDEN.index(data.estado)
+        estados_anteriores = ESTADOS_ORDEN[:idx_actual]
+        prev_hist = (
+            db.query(HistorialEstadoPiedra)
+            .filter(
+                HistorialEstadoPiedra.piedra_id == id,
+                HistorialEstadoPiedra.estado_registrado.in_(estados_anteriores),
+                HistorialEstadoPiedra.peso_ct.isnot(None),
+            )
+            .order_by(HistorialEstadoPiedra.fecha_actualizacion.desc(), HistorialEstadoPiedra.id.desc())
+            .first()
+        )
+
+    req_trat, tipos_tratamiento, fotos_tratamiento_urls = _resolve_tratamiento_para_estado(
+        data, hist or prev_hist, preserve_existing_photos=True
+    )
+
+    if data.peso_ct is not None or data.peso_post_tratamiento_ct is not None:
+        if prev_hist and prev_hist.peso_ct is not None:
+            _validate_rn02_peso(
+                data.peso_ct,
+                prev_hist.peso_ct,
+                req_trat,
+                f"El peso no puede superar el límite permitido respecto a {prev_hist.estado_registrado.value} ({prev_hist.peso_ct} ct)",
+            )
+            _validate_rn02_peso(
+                data.peso_post_tratamiento_ct,
+                prev_hist.peso_ct,
+                req_trat,
+                f"El peso post-tratamiento no puede superar el límite permitido respecto a {prev_hist.estado_registrado.value} ({prev_hist.peso_ct} ct)",
+            )
+
+        if data.peso_ct is not None and data.peso_post_tratamiento_ct is not None:
+            _validate_rn02_peso(
+                data.peso_post_tratamiento_ct,
+                data.peso_ct,
+                req_trat,
+                f"El peso post-tratamiento no puede superar el límite permitido respecto al peso de la etapa ({data.peso_ct} ct)",
+            )
+
+        if data.peso_ct is not None:
+            _validate_lote_weight_limit(db, lote, id, data.peso_ct)
+
+    plan_corte = _resolve_plan_corte_para_estado(
+        db, id, data.estado, data.plan_corte, data.proceso_id
     )
 
     foto_url, fotos_urls = _normalize_stage_photos(data.foto_url, data.fotos_urls)
@@ -446,6 +565,11 @@ def edit_piedra_estado_actual(
         hist.foto_url = foto_url
         hist.fotos_urls = fotos_urls
         hist.notas = data.notas
+        hist.requiere_tratamiento = req_trat
+        hist.tipos_tratamiento = tipos_tratamiento
+        hist.peso_post_tratamiento_ct = data.peso_post_tratamiento_ct
+        hist.notas_tratamiento = data.notas_tratamiento
+        hist.fotos_tratamiento_urls = fotos_tratamiento_urls
     else:
         hist = HistorialEstadoPiedra(
             piedra_id=id,
@@ -461,6 +585,11 @@ def edit_piedra_estado_actual(
             foto_url=foto_url,
             fotos_urls=fotos_urls,
             notas=data.notas,
+            requiere_tratamiento=req_trat,
+            tipos_tratamiento=tipos_tratamiento,
+            peso_post_tratamiento_ct=data.peso_post_tratamiento_ct,
+            notas_tratamiento=data.notas_tratamiento,
+            fotos_tratamiento_urls=fotos_tratamiento_urls,
         )
         db.add(hist)
 
@@ -630,6 +759,27 @@ def get_piedra_dossier(
         else (ing.foto_url if ing else None)
     )
 
+    tratamiento_recs = [h for h in historial if h.requiere_tratamiento]
+    requiere_tratamiento = bool(tratamiento_recs)
+    tipos_tratamiento: list[str] = []
+    peso_post_tratamiento_ct: Optional[float] = None
+    notas_tratamiento: Optional[str] = None
+    fotos_tratamiento_urls: list[str] = []
+
+    if tratamiento_recs:
+        for rec in reversed(tratamiento_recs):
+            if not tipos_tratamiento and rec.tipos_tratamiento:
+                tipos_tratamiento = _dedupe_str_list(rec.tipos_tratamiento)
+            if peso_post_tratamiento_ct is None and rec.peso_post_tratamiento_ct is not None:
+                peso_post_tratamiento_ct = rec.peso_post_tratamiento_ct
+            if notas_tratamiento is None and rec.notas_tratamiento:
+                notas_tratamiento = rec.notas_tratamiento
+        all_trat_fotos: list[str] = []
+        for rec in tratamiento_recs:
+            if rec.fotos_tratamiento_urls:
+                all_trat_fotos.extend(rec.fotos_tratamiento_urls)
+        fotos_tratamiento_urls = _dedupe_str_list(all_trat_fotos)
+
     return PiedraDossierResponse(
         piedra_id=piedra.id,
         lote_id=lote.id,
@@ -682,6 +832,11 @@ def get_piedra_dossier(
             tallado_fotos_urls=_extract_stage_fotos(tall),
             entregado_fotos_urls=_extract_stage_fotos(ent),
         ),
+        requiere_tratamiento=requiere_tratamiento,
+        tipos_tratamiento=tipos_tratamiento,
+        peso_post_tratamiento_ct=peso_post_tratamiento_ct,
+        notas_tratamiento=notas_tratamiento,
+        fotos_tratamiento_urls=fotos_tratamiento_urls,
     )
 
 

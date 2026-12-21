@@ -773,6 +773,36 @@ entities:
         Tallador: r
         Cliente: r
         Portador: none
+      requiere_tratamiento:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      tipos_tratamiento:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      peso_post_tratamiento_ct:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      notas_tratamiento:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      fotos_tratamiento_urls:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
       fecha_actualizacion:
         Administrador: rw
         Operador: r

@@ -250,3 +250,80 @@ def test_dossier_split_recorte_and_tallado_entregado_calculations(client, test_d
     assert data_ent["estado_actual"] == "Entregado"
     assert data_ent["peso_entregado_ct"] == 5.72
     assert data_ent["fotos"]["entregado_foto_url"] == "/uploads/recorte_entregado.webp"
+    assert data_ent["requiere_tratamiento"] is False
+    assert data_ent["tipos_tratamiento"] == []
+    assert data_ent["peso_post_tratamiento_ct"] is None
+    assert data_ent["notas_tratamiento"] is None
+    assert data_ent["fotos_tratamiento_urls"] == []
+
+
+def test_dossier_con_tratamiento_consolidado(client, test_db, auth_headers_admin):
+    db = test_db()
+    cliente, _portador, tallador = _ensure_actors(db)
+
+    lote = Lote(
+        id="TRZ-2026-903",
+        cliente_id=cliente.id,
+        cantidad_piedras=1,
+        peso_total_ct=15.0,
+        tipo_piedra="Esmeralda",
+        calidad=CalidadLote.Fina,
+        responsable_id=1,
+    )
+    db.add(lote)
+    db.flush()
+
+    piedra = Piedra(
+        id="TRZ-2026-903-001",
+        lote_id=lote.id,
+        estado_actual=EstadoPiedra.Tallado,
+        qr_token="qr-903-1",
+    )
+    db.add(piedra)
+    db.flush()
+
+    db.add(
+        HistorialEstadoPiedra(
+            piedra_id=piedra.id,
+            estado_registrado=EstadoPiedra.Ingreso,
+            peso_ct=10.0,
+        )
+    )
+    db.add(
+        HistorialEstadoPiedra(
+            piedra_id=piedra.id,
+            estado_registrado=EstadoPiedra.Desbaste,
+            peso_ct=8.0,
+            tallador_id=tallador.id,
+            requiere_tratamiento=True,
+            tipos_tratamiento=["Aceite/Resina no endurecida"],
+            notas_tratamiento="Inmersión inicial",
+            fotos_tratamiento_urls=["/uploads/trat_desb.webp"],
+        )
+    )
+    db.add(
+        HistorialEstadoPiedra(
+            piedra_id=piedra.id,
+            estado_registrado=EstadoPiedra.Tallado,
+            peso_ct=6.0,
+            tallador_id=tallador.id,
+            requiere_tratamiento=True,
+            tipos_tratamiento=["Aceite/Resina no endurecida", "Otro"],
+            peso_post_tratamiento_ct=6.25,
+            notas_tratamiento="Sellado final",
+            fotos_tratamiento_urls=["/uploads/trat_tall.webp"],
+        )
+    )
+    db.commit()
+    db.close()
+
+    res = client.get("/piedras/TRZ-2026-903-001/dossier", headers=auth_headers_admin)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["requiere_tratamiento"] is True
+    assert data["tipos_tratamiento"] == ["Aceite/Resina no endurecida", "Otro"]
+    assert data["peso_post_tratamiento_ct"] == 6.25
+    assert data["notas_tratamiento"] == "Sellado final"
+    assert "/uploads/trat_desb.webp" in data["fotos_tratamiento_urls"]
+    assert "/uploads/trat_tall.webp" in data["fotos_tratamiento_urls"]
+

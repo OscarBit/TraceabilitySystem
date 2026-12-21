@@ -253,6 +253,11 @@ class HistorialEstadoPiedra(Base):
     foto_url = Column(String(1024), nullable=True)
     fotos_urls = Column(JSON, nullable=True)
     notas = Column(Text, nullable=True)
+    requiere_tratamiento = Column(Boolean, default=False, nullable=False)
+    tipos_tratamiento = Column(JSON, nullable=True)
+    peso_post_tratamiento_ct = Column(Float, nullable=True)
+    notas_tratamiento = Column(Text, nullable=True)
+    fotos_tratamiento_urls = Column(JSON, nullable=True)
     fecha_actualizacion = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     piedra = relationship("Piedra", back_populates="historial")

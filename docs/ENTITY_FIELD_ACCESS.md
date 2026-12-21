@@ -159,6 +159,11 @@
 | `foto_url` | `rw` | `rw` | `r` | `r` | `none` |
 | `fotos_urls` | `rw` | `rw` | `rw` | `r` | `none` |
 | `notas` | `rw` | `rw` | `r` | `r` | `none` |
+| `requiere_tratamiento` | `rw` | `rw` | `rw` | `r` | `none` |
+| `tipos_tratamiento` | `rw` | `rw` | `rw` | `r` | `none` |
+| `peso_post_tratamiento_ct` | `rw` | `rw` | `rw` | `r` | `none` |
+| `notas_tratamiento` | `rw` | `rw` | `rw` | `r` | `none` |
+| `fotos_tratamiento_urls` | `rw` | `rw` | `rw` | `r` | `none` |
 | `fecha_actualizacion` | `rw` | `rw` | `r` | `r` | `none` |
 
 ## 6. `Proceso` y `Ubicacion`
