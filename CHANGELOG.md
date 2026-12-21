@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-017 — Página Dedicada de Entrega y Cierre con 3 Fotos en Dossier)
+- **Frontend (`frontend/src/utils/dossierTemplate.js`, `frontend/src/components/DossierViewer.jsx`, `frontend/src/components/DossierViewer.test.jsx`)**:
+  - Agregada la página final **ENTREGA Y CIERRE** (siempre presente: Página 4 de 4 sin tratamiento, o Página 5 de 5 con tratamiento) con 3 espacios fotográficos en la misma disposición de la portada (1 principal frontal grande + 2 secundarias apiladas: lateral/cono y posterior/desde atrás) y el bloque de **Especificaciones de Cierre**.
+  - Liberada la Página 3 (`ETAPA 03 | TALLA TERMINADA`) de las Especificaciones de Cierre, y mantenida la Página 4 (`ETAPA 04 | TALLA CON TRATAMIENTO`) como única página opcional del dossier.
+
 ### Added / Changed (CR-2026-016-B / ADR-011 — Tratamiento en Piedras, Tolerancia +10% en `RN-02`, Selector de Fotos y Dossier Dinámico 3/4 Páginas)
 - **Documentación e Invariantes (`docs/BUSINESS_RULES.md`, `docs/adr/ADR-011-tratamiento-piedras-y-dossier-dinamico.md`)**:
   - Actualizada `RN-02` (Conservación de peso en `Piedra`): cuando una piedra incluye tratamiento (`requiere_tratamiento = True`), se permite una variación positiva de peso de hasta **+10%** respecto al peso anterior (`<= round(peso_referencia * 1.10, 4)`); sin tratamiento se mantiene la monotonicidad decreciente estricta.

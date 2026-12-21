@@ -360,7 +360,7 @@ export default function DossierViewer() {
     ? `${dossier.lote_id} (Recorte de ${dossier.piedra_padre_id})`
     : `${dossier.lote_id} (${dossier.piedra_id})`;
   const hasTratamiento = Boolean(dossier.requiere_tratamiento);
-  const totalPages = hasTratamiento ? 4 : 3;
+  const totalPages = hasTratamiento ? 5 : 4;
   const tiposTratamientoList = Array.isArray(dossier.tipos_tratamiento)
     ? dossier.tipos_tratamiento.filter(Boolean)
     : [];
@@ -721,7 +721,7 @@ export default function DossierViewer() {
         </section>
 
         {/* PÁGINA 3: ETAPA 03 (TALLA TERMINADA & RENDIMIENTO) */}
-        <section className={`a4-page${!hasTratamiento ? ' last-print-page' : ''}`}>
+        <section className="a4-page">
           <div className="luxury-border" />
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
@@ -837,12 +837,6 @@ export default function DossierViewer() {
                 </div>
               </div>
             </div>
-
-            {!hasTratamiento && (
-              <div className="mt-2 shrink-0">
-                {renderClosingSpecs(false)}
-              </div>
-            )}
           </div>
 
           <div className="px-14 pb-10 shrink-0">
@@ -854,9 +848,9 @@ export default function DossierViewer() {
           </div>
         </section>
 
-        {/* PÁGINA 4: ETAPA 04 (TALLA CON TRATAMIENTO - VISTAS FRONTAL Y POSTERIOR) */}
+        {/* PÁGINA 4 (OPCIONAL): ETAPA 04 (TALLA CON TRATAMIENTO) */}
         {hasTratamiento && (
-        <section className="a4-page last-print-page">
+        <section className="a4-page">
           <div className="luxury-border" />
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
@@ -892,48 +886,168 @@ export default function DossierViewer() {
               <div className="flex flex-col h-full min-h-0">
                 <PhotoSlot
                   slotKey="fig4_1"
-                  label="Vista Frontal (Corona y Tabla)"
-                  hint="Haz clic para insertar fotografía frontal"
+                  label="Tratamiento — Vista 1"
+                  hint="Haz clic para insertar fotografía de tratamiento (1)"
                   photo={photos.fig4_1}
                   onChangePhoto={handlePhotoChange}
                   onResetPhoto={handlePhotoReset}
                   onOpenPicker={setPickerSlotKey}
                 />
                 <div className="mt-2 bg-[#022017] text-white px-3 py-1.5 flex justify-between items-center text-[10px] shrink-0">
-                  <span className="font-semibold text-[#e6c875] uppercase tracking-wider" contentEditable suppressContentEditableWarning>FIG 4.1 — Vista Frontal</span>
-                  <span className="text-gray-300" contentEditable suppressContentEditableWarning>Piedra terminada ({tiposTratamientoText})</span>
+                  <span className="font-semibold text-[#e6c875] uppercase tracking-wider" contentEditable suppressContentEditableWarning>FIG 4.1 — Evidencia de Tratamiento</span>
+                  <span className="text-gray-300" contentEditable suppressContentEditableWarning>{tiposTratamientoText}</span>
                 </div>
               </div>
 
               <div className="flex flex-col h-full min-h-0">
                 <PhotoSlot
                   slotKey="fig4_2"
-                  label="Vista Posterior (Pabellón)"
-                  hint="Haz clic para insertar fotografía posterior"
+                  label="Tratamiento — Vista 2"
+                  hint="Haz clic para insertar fotografía de tratamiento (2)"
                   photo={photos.fig4_2}
                   onChangePhoto={handlePhotoChange}
                   onResetPhoto={handlePhotoReset}
                   onOpenPicker={setPickerSlotKey}
                 />
                 <div className="mt-2 bg-[#022017] text-white px-3 py-1.5 flex justify-between items-center text-[10px] shrink-0">
-                  <span className="font-semibold text-[#e6c875] uppercase tracking-wider" contentEditable suppressContentEditableWarning>FIG 4.2 — Vista Posterior</span>
-                  <span className="text-gray-300" contentEditable suppressContentEditableWarning>Piedra terminada ({tiposTratamientoText})</span>
+                  <span className="font-semibold text-[#e6c875] uppercase tracking-wider" contentEditable suppressContentEditableWarning>FIG 4.2 — Detalle de Tratamiento</span>
+                  <span className="text-gray-300" contentEditable suppressContentEditableWarning>{tiposTratamientoText}</span>
                 </div>
               </div>
             </div>
 
-            {renderClosingSpecs(true)}
+            <div className="bg-white border border-[#d4af37]/50 p-4 rounded-sm shadow-sm shrink-0 space-y-2.5">
+              <div className="flex justify-between items-center border-b border-gray-200 pb-2">
+                <div>
+                  <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold block">Registro de Tratamiento</span>
+                  <h3 className="font-serif text-lg font-bold text-[#022017]" contentEditable suppressContentEditableWarning>
+                    DETALLES DEL TRATAMIENTO APLICADO
+                  </h3>
+                </div>
+                <span className="bg-[#043927] text-[#e6c875] text-[9.5px] font-semibold px-3 py-1 uppercase tracking-widest rounded-sm whitespace-nowrap shrink-0" contentEditable suppressContentEditableWarning>
+                  {tiposTratamientoText}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-[#f9f8f6] p-2.5 border border-gray-200">
+                  <span className="text-[9px] uppercase tracking-wider text-gray-500 block">Último Peso Antes del Tratamiento</span>
+                  <span className="text-xs font-bold text-[#022017] mt-1 block" contentEditable suppressContentEditableWarning>{talladoStr}</span>
+                </div>
+                <div className="bg-[#f9f8f6] p-2.5 border border-[#d4af37]/60">
+                  <span className="text-[9px] uppercase tracking-wider text-[#8f6f1a] font-semibold block">Peso Posterior al Tratamiento</span>
+                  <span className="text-xs font-bold text-[#022017] mt-1 block" contentEditable suppressContentEditableWarning>{pesoPostTratamientoStr}</span>
+                </div>
+              </div>
+              {dossier.notas_tratamiento && (
+                <div className="bg-[#f9f8f6] border-l-2 border-[#d4af37] px-3 py-2 text-[11px] text-gray-700">
+                  <span className="text-[9px] uppercase tracking-wider text-[#8f6f1a] font-semibold block">Notas de Tratamiento</span>
+                  <p contentEditable suppressContentEditableWarning>{dossier.notas_tratamiento}</p>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="px-14 pb-10 shrink-0">
             <div className="border-t border-[#d4af37]/40 pt-3 flex justify-between items-center text-[10px] text-gray-500 uppercase tracking-widest">
               <span contentEditable suppressContentEditableWarning>Esmeraldas, legado colombiano</span>
               <span className="text-[#043927] font-semibold" contentEditable suppressContentEditableWarning>Registro de Trazabilidad</span>
-              <span>Página 4 de 4</span>
+              <span>Página 4 de {totalPages}</span>
             </div>
           </div>
         </section>
         )}
+
+        {/* ÚLTIMA PÁGINA (SIEMPRE PRESENTE): ENTREGA Y CIERRE */}
+        <section className="a4-page last-print-page">
+          <div className="luxury-border" />
+          <div className="pt-11 px-14 shrink-0">
+            <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
+              <div>
+                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>ESMERALDAS MZ</span>
+                <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold">Registro de Trazabilidad Gemológica</span>
+              </div>
+              <div className="text-right">
+                <span className="font-serif text-lg font-bold text-[#043927] tracking-wider" contentEditable suppressContentEditableWarning>REGISTRO N.º {dossier.piedra_id}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-14 flex-1 min-h-0 flex flex-col justify-between py-4">
+            <div className="bg-[#022017] text-white p-5 rounded-sm shadow-md border-l-4 border-[#d4af37] flex justify-between items-center shrink-0">
+              <div>
+                <span className="text-[10px] uppercase tracking-[0.3em] text-[#e6c875] font-semibold block mb-1" contentEditable suppressContentEditableWarning>
+                  Cierre de Trazabilidad y Evidencia Final
+                </span>
+                <h2 className="font-serif text-3xl tracking-wide font-normal" contentEditable suppressContentEditableWarning>
+                  ENTREGA Y CIERRE
+                </h2>
+              </div>
+              <div className="text-right border-l border-[#d4af37]/30 pl-6">
+                <span className="text-[10px] uppercase tracking-widest text-gray-300 block">Peso de Entrega</span>
+                <span className="font-serif text-3xl font-bold text-[#e6c875]" contentEditable suppressContentEditableWarning>
+                  {entregadoStr}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 gap-4 flex-1 min-h-0 my-3">
+              <div className="col-span-7 flex flex-col h-full min-h-0">
+                <PhotoSlot
+                  slotKey="fig_entrega_1"
+                  label="Vista Frontal (Principal)"
+                  hint="Haz clic para insertar fotografía frontal principal"
+                  photo={photos.fig_entrega_1}
+                  onChangePhoto={handlePhotoChange}
+                  onResetPhoto={handlePhotoReset}
+                  onOpenPicker={setPickerSlotKey}
+                />
+                <div className="mt-2 flex justify-between items-center text-[10px] text-gray-500 border-t border-gray-200 pt-1.5 shrink-0">
+                  <span className="font-semibold text-[#043927] uppercase" contentEditable suppressContentEditableWarning>FIG FINAL 1 — Vista Frontal (Principal)</span>
+                  <span contentEditable suppressContentEditableWarning>{entregadoStr}</span>
+                </div>
+              </div>
+
+              <div className="col-span-5 flex flex-col gap-3 h-full min-h-0">
+                <div className="flex-1 flex flex-col min-h-0">
+                  <PhotoSlot
+                    slotKey="fig_entrega_2"
+                    label="Vista Lateral (Cono)"
+                    hint="Clic para subir vista lateral (cono)"
+                    photo={photos.fig_entrega_2}
+                    onChangePhoto={handlePhotoChange}
+                    onResetPhoto={handlePhotoReset}
+                    onOpenPicker={setPickerSlotKey}
+                  />
+                </div>
+                <div className="flex-1 flex flex-col min-h-0">
+                  <PhotoSlot
+                    slotKey="fig_entrega_3"
+                    label="Vista Posterior (Desde atrás)"
+                    hint="Clic para subir vista posterior (desde atrás)"
+                    photo={photos.fig_entrega_3}
+                    onChangePhoto={handlePhotoChange}
+                    onResetPhoto={handlePhotoReset}
+                    onOpenPicker={setPickerSlotKey}
+                  />
+                </div>
+                <div className="mt-0.5 flex justify-between items-center text-[10px] text-gray-500 border-t border-gray-200 pt-1.5 shrink-0">
+                  <span className="font-semibold text-[#043927] uppercase" contentEditable suppressContentEditableWarning>FIG FINAL 2 / 3 — Cono y Posterior</span>
+                  <span contentEditable suppressContentEditableWarning>Gema Terminada</span>
+                </div>
+              </div>
+            </div>
+
+            {renderClosingSpecs(hasTratamiento)}
+          </div>
+
+          <div className="px-14 pb-10 shrink-0">
+            <div className="border-t border-[#d4af37]/40 pt-3 flex justify-between items-center text-[10px] text-gray-500 uppercase tracking-widest">
+              <span contentEditable suppressContentEditableWarning>Esmeraldas, legado colombiano</span>
+              <span className="text-[#043927] font-semibold" contentEditable suppressContentEditableWarning>Entrega y Cierre</span>
+              <span>Página {totalPages} de {totalPages}</span>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Modal selector de fotos de la piedra (no-print) */}

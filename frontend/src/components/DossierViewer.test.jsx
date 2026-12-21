@@ -72,19 +72,25 @@ describe('buildInitialPhotos (strict stage isolation)', () => {
     expect(photos.fig3_1.src).toBe('/uploads/tall1.webp');
     expect(photos.fig4_1.src).toBe('');
     expect(photos.fig4_2.src).toBe('');
+    expect(photos.fig_entrega_1.src).toBe('');
+    expect(photos.fig_entrega_2.src).toBe('');
+    expect(photos.fig_entrega_3.src).toBe('');
   });
 
-  it('populates page 4 slots from fotos_tratamiento_urls first, falling back to entregadoList', () => {
+  it('populates treatment slots from fotos_tratamiento_urls and delivery slots from entregado_fotos_urls', () => {
     const photos = buildInitialPhotos({
       fotos: {
         tallado_fotos_urls: ['/uploads/tall1.webp', '/uploads/tall2.webp'],
-        entregado_fotos_urls: ['/uploads/ent1.webp', '/uploads/ent2.webp'],
+        entregado_fotos_urls: ['/uploads/ent1.webp', '/uploads/ent2.webp', '/uploads/ent3.webp'],
       },
       fotos_tratamiento_urls: ['/uploads/trat1.webp'],
     });
 
     expect(photos.fig4_1.src).toBe('/uploads/trat1.webp');
-    expect(photos.fig4_2.src).toBe('/uploads/ent2.webp');
+    expect(photos.fig4_2.src).toBe('');
+    expect(photos.fig_entrega_1.src).toBe('/uploads/ent1.webp');
+    expect(photos.fig_entrega_2.src).toBe('/uploads/ent2.webp');
+    expect(photos.fig_entrega_3.src).toBe('/uploads/ent3.webp');
   });
 });
 
@@ -95,7 +101,7 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     useStoneStore.setState({ estadosHistorial: [] });
   });
 
-  it('renders 3 A4 pages when requiere_tratamiento is false, with Especificaciones de Cierre on page 3', async () => {
+  it('renders 4 A4 pages when requiere_tratamiento is false, with Entrega y Cierre (3 photos) on page 4', async () => {
     vi.spyOn(api, 'fetchAuth').mockResolvedValue({
       ok: true,
       json: async () => MOCK_DOSSIER,
@@ -117,14 +123,21 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     expect(screen.getByText(/ETAPA 02 \| RECORTE Y DESBASTE/i)).toBeInTheDocument();
     expect(screen.getByText(/EVOLUCIÓN DE PESOS/i)).toBeInTheDocument();
     expect(screen.queryByText(/ETAPA 04 \| TALLA CON TRATAMIENTO/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /ENTREGA Y CIERRE/i })).toBeInTheDocument();
 
     const pages = document.querySelectorAll('.a4-page');
-    expect(pages).toHaveLength(3);
-    expect(pages[2]).toHaveClass('last-print-page');
-    expect(screen.getByText('Página 1 de 3')).toBeInTheDocument();
-    expect(screen.getByText('Página 2 de 3')).toBeInTheDocument();
-    expect(screen.getByText('Página 3 de 3')).toBeInTheDocument();
-    expect(screen.getByText(/Especificaciones de Cierre/i)).toBeInTheDocument();
+    expect(pages).toHaveLength(4);
+    expect(pages[2]).not.toHaveClass('last-print-page');
+    expect(pages[3]).toHaveClass('last-print-page');
+    expect(pages[2].textContent).not.toMatch(/Especificaciones de Cierre/i);
+    expect(pages[3].textContent).toMatch(/Especificaciones de Cierre/i);
+    expect(screen.getByText('Página 1 de 4')).toBeInTheDocument();
+    expect(screen.getByText('Página 2 de 4')).toBeInTheDocument();
+    expect(screen.getByText('Página 3 de 4')).toBeInTheDocument();
+    expect(screen.getByText('Página 4 de 4')).toBeInTheDocument();
+    expect(screen.getAllByText(/Vista Frontal \(Principal\)/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Vista Lateral \(Cono\)/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Vista Posterior \(Desde atrás\)/i).length).toBeGreaterThan(0);
 
     expect(screen.getAllByText(/32,00 ct/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/7,70 ct/i).length).toBeGreaterThan(0);
@@ -143,7 +156,7 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     expect(screen.getByRole('button', { name: /Descargar \.htm/i })).toBeInTheDocument();
   });
 
-  it('renders 4 A4 pages with real treatment types, post-treatment weight and notes when requiere_tratamiento is true', async () => {
+  it('renders 5 A4 pages with treatment on page 4 and Entrega y Cierre on page 5 when requiere_tratamiento is true', async () => {
     vi.spyOn(api, 'fetchAuth').mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -169,14 +182,17 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     });
 
     const pages = document.querySelectorAll('.a4-page');
-    expect(pages).toHaveLength(4);
-    expect(pages[2]).not.toHaveClass('last-print-page');
-    expect(pages[3]).toHaveClass('last-print-page');
-    expect(screen.getByText('Página 1 de 4')).toBeInTheDocument();
-    expect(screen.getByText('Página 4 de 4')).toBeInTheDocument();
+    expect(pages).toHaveLength(5);
+    expect(pages[3]).not.toHaveClass('last-print-page');
+    expect(pages[4]).toHaveClass('last-print-page');
+    expect(pages[3].textContent).not.toMatch(/Especificaciones de Cierre/i);
+    expect(pages[4].textContent).toMatch(/Especificaciones de Cierre/i);
+    expect(screen.getByText('Página 1 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Página 4 de 5')).toBeInTheDocument();
+    expect(screen.getByText('Página 5 de 5')).toBeInTheDocument();
     expect(screen.getAllByText(/Aceite\/Resina no endurecida, Resina endurecida/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/5,85 ct/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Tratamiento en cámara de vacío/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Tratamiento en cámara de vacío/i).length).toBeGreaterThan(0);
   });
 
   it('allows picking a photo from the stone grouped by stage via Elegir de la piedra', async () => {
@@ -314,8 +330,9 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByAltText('Vista Posterior (Pabellón)')).toHaveAttribute('src', '/uploads/ent2.webp');
+      expect(screen.getByAltText('Vista Lateral (Cono)')).toHaveAttribute('src', '/uploads/ent2.webp');
     });
+    expect(screen.getByAltText('Vista Frontal (Principal)')).toHaveAttribute('src', '/uploads/ent1.webp');
     expect(screen.getByAltText('Inspección y Ejes de Corte')).toHaveAttribute('src', '/uploads/ing2.webp');
     expect(screen.getByAltText('Ejecución del Recorte en Disco')).toHaveAttribute('src', '/uploads/desb1.webp');
     expect(screen.getByAltText('Resultado Desbastado')).toHaveAttribute('src', '/uploads/desb2.webp');
