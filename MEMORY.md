@@ -13,6 +13,9 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-016-B / ADR-011 — Tratamiento en Piedras (+10% `RN-02`), Selector de Fotos y Dossier Dinámico (Dec 2026)**:
+  - Added `requiere_tratamiento`, `tipos_tratamiento`, `peso_post_tratamiento_ct`, `notas_tratamiento`, and `fotos_tratamiento_urls` to `HistorialEstadoPiedra` (with idempotent SQLite migration, `entity_field_access.yaml` sync, stage inheritance, and `RN-02` +10% positive weight tolerance when treatment is active).
+  - Fixed `buildInitialPhotos` in `dossierTemplate.js` to map strictly per stage without cross-stage fallbacks, added an in-dossier **"Elegir de la piedra"** photo picker grouped by stage in `DossierViewer.jsx`, made Page 4 (`Talla con Tratamiento`) conditional (3 pages with closing specs on Page 3 vs. 4 pages when treated), and added treatment capture UI in `StoneViewer.jsx`.
 - **CR-2026-016 — Dossier de Trazabilidad Interactivo para Piedras Finas (Dec 2026)**:
   - Added Admin-only `GET /piedras/{id}/dossier` (`backend/app/routers/piedras.py`, `PiedraDossierResponse` in `schemas/base.py`) restricted to `Fina` stones in `Tallado` or `Entregado` state, computing root crystal weight, stage weights, `rendimiento_talla_pct`, `perdida_talla_pct`, `participacion_cristal_pct`, dimensions, and stage photos.
   - Added `DossierViewer.jsx` (`/trazabilidad/:id/dossier`), `dossierTemplate.js`, and Admin-only entry button in `StoneViewer.jsx`, providing an interactive 4-page A4 editor (`contentEditable` text/numbers, photo upload/zoom/pan/fit, PDF print, and standalone `.htm` download).

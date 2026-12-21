@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-016-B / ADR-011 — Tratamiento en Piedras, Tolerancia +10% en `RN-02`, Selector de Fotos y Dossier Dinámico 3/4 Páginas)
+- **Documentación e Invariantes (`docs/BUSINESS_RULES.md`, `docs/adr/ADR-011-tratamiento-piedras-y-dossier-dinamico.md`)**:
+  - Actualizada `RN-02` (Conservación de peso en `Piedra`): cuando una piedra incluye tratamiento (`requiere_tratamiento = True`), se permite una variación positiva de peso de hasta **+10%** respecto al peso anterior (`<= round(peso_referencia * 1.10, 4)`); sin tratamiento se mantiene la monotonicidad decreciente estricta.
+- **Backend (`backend/app/models.py`, `backend/app/migrations.py`, `backend/app/schemas/base.py`, `backend/app/routers/piedras.py`, `backend/app/config/entity_field_access.yaml`)**:
+  - Agregados los campos `requiere_tratamiento`, `tipos_tratamiento`, `peso_post_tratamiento_ct`, `notas_tratamiento` y `fotos_tratamiento_urls` a `HistorialEstadoPiedra` (con migración SQLite idempotente y permisos RBAC por campo sincronizados en `ENTITY_FIELD_ACCESS.md`).
+  - Persistencia, herencia automática entre etapas (`Desbaste` → `Tallado` → `Entregado`), validación `RN-02` (+10%) y consolidación en `GET /piedras/{id}/dossier`.
+- **Frontend (`frontend/src/utils/dossierTemplate.js`, `frontend/src/components/DossierViewer.jsx`, `frontend/src/components/StoneViewer.jsx`)**:
+  - Corregido `buildInitialPhotos` para asignar fotos estrictamente por etapa sin cruces ni repeticiones (los espacios sin foto quedan vacíos).
+  - Agregado selector **"Elegir de la piedra"** en cada `PhotoSlot` de `DossierViewer.jsx` con todas las fotos cargadas agrupadas por etapa.
+  - Dossier dinámico de **3 páginas** (con *Especificaciones de Cierre* al pie de Página 3) cuando `requiere_tratamiento = false`, o **4 páginas** (*Etapa 04 | Talla con Tratamiento* con los tipos reales + *Especificaciones de Cierre* en Página 4) cuando `requiere_tratamiento = true`.
+  - Checkbox **"¿Requiere tratamiento?"** en `StoneViewer.jsx` (`Desbaste`, `Tallado` y `Entregado`) para capturar múltiples tratamientos, peso post-tratamiento opcional, notas y fotos opcionales.
+
 ### Added / Changed (CR-2026-016 — Dossier de Trazabilidad Interactivo para Piedras Finas)
 - **Backend (`backend/app/routers/piedras.py`, `backend/app/schemas/base.py`)**:
   - Nuevo endpoint `GET /piedras/{id}/dossier` exclusivo de `Administrador` (`403` otros roles), habilitado únicamente para lotes `Fina` cuando la piedra alcanzó el estado `Tallado` o `Entregado` (`400` en estados previos o lotes comerciales).
