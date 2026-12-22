@@ -3,13 +3,31 @@ import { fetchAuth } from './api';
 const MAX_CLIENT_DIMENSION = 1280;
 const CLIENT_QUALITY = 0.82;
 
+export const IMAGE_INPUT_ACCEPT = 'image/*,.heic,.heif';
+
+export function isHeicFile(file) {
+  if (!file) return false;
+  const mime = String(file.type || '').toLowerCase();
+  if (
+    mime === 'image/heic' ||
+    mime === 'image/heif' ||
+    mime === 'image/heic-sequence' ||
+    mime === 'image/heif-sequence'
+  ) {
+    return true;
+  }
+  const name = String(file.name || '').toLowerCase();
+  return name.endsWith('.heic') || name.endsWith('.heif');
+}
+
 /**
  * Compresses and resizes an image file in the browser using Canvas when supported.
- * Falls back to the original file in non-browser/test environments or unsupported formats.
+ * Falls back to the original file in non-browser/test environments or unsupported formats (e.g. HEIC/HEIF).
  */
 export async function compressImageForUpload(file, { maxDim = MAX_CLIENT_DIMENSION, quality = CLIENT_QUALITY } = {}) {
   if (
     !file ||
+    isHeicFile(file) ||
     typeof document === 'undefined' ||
     typeof URL?.createObjectURL !== 'function' ||
     (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))

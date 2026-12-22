@@ -12,4 +12,5 @@ pyotp
 passlib[bcrypt]
 PyJWT>=2.10.0
 Pillow
+pillow-heif
 PyYAML

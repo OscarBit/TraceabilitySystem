@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
+import { useToastStore } from '../store/useToastStore';
 import { fetchAuth } from '../utils/api';
+import { IMAGE_INPUT_ACCEPT, isHeicFile, uploadImageFile } from '../utils/imageUpload';
 import {
   buildInitialPhotos,
   buildStandaloneDossierHtml,
@@ -82,9 +84,30 @@ function PhotoSlot({ slotKey, label, hint, photo, onChangePhoto, onResetPhoto, o
     onChangePhoto(slotKey, { scale: nextScale });
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (isHeicFile(file)) {
+      try {
+        const uploadedUrl = await uploadImageFile(file);
+        onChangePhoto(slotKey, {
+          src: resolveMediaUrl(uploadedUrl),
+          scale: 1,
+          tx: 0,
+          ty: 0,
+        });
+      } catch (err) {
+        useToastStore.getState().addToast({
+          type: 'error',
+          title: 'Error de fotografía',
+          message: err?.message || 'No se pudo procesar la fotografía HEIC.',
+        });
+      }
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
       onChangePhoto(slotKey, {
@@ -95,7 +118,6 @@ function PhotoSlot({ slotKey, label, hint, photo, onChangePhoto, onResetPhoto, o
       });
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   return (
@@ -110,7 +132,7 @@ function PhotoSlot({ slotKey, label, hint, photo, onChangePhoto, onResetPhoto, o
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_INPUT_ACCEPT}
         className="hidden"
         onChange={handleFileChange}
       />

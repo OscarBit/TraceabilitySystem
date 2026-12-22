@@ -13,6 +13,9 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-019 — Soporte Nativo de Fotografías `.HEIC` / `.HEIF` vía `pillow-heif` (Dec 2026)**:
+  - Enabled native `.HEIC`/`.HEIF` decoding in `backend/app/main.py` (`POST /upload/image`) via `pillow-heif` (`register_heif_opener()`), accepting `application/octet-stream` or empty MIME when the filename ends in `.heic`/`.heif` while enforcing binary validation in Pillow, upright EXIF/`irot` orientation, RGB conversion, and WebP output (`/uploads/{uuid}.webp`).
+  - Updated `imageUpload.js`, `PhotoCaptureInput.jsx`, and `DossierViewer.jsx` (`accept="image/*,.heic,.heif"`, direct server WebP conversion for manual `.HEIC` slots in Dossier), removed unused legacy upload handlers in `LoteViewer.jsx` and `StoneViewer.jsx`, and patched transitive frontend `parse5` advisory (`npm audit` = 0 vulnerabilities).
 - **CR-2026-018 — Eliminación de Herencia y Redundancia de Fotos entre Etapas (Dec 2026)**:
   - Stopped `StoneViewer.jsx` from inheriting `fotos_urls`/`foto_url` from the previous stage when advancing to a new stage, and added chronological cross-stage deduplication in `buildStonePhotoGroups` (`DossierViewer.jsx`) and `buildInitialPhotos` (`dossierTemplate.js`) so existing stones never show redundant earlier-stage photos in `Desbaste`, `Tallado`, or `Entregado` while keeping backend `/dossier` backward-compatible.
 - **CR-2026-017 — Página de Entrega y Cierre con 3 Fotos en Dossier (Dec 2026)**:

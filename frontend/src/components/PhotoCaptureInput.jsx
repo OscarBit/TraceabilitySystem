@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { uploadImageFile } from '../utils/imageUpload';
+import { IMAGE_INPUT_ACCEPT, uploadImageFile } from '../utils/imageUpload';
 import { useToastStore } from '../store/useToastStore';
 
 export default function PhotoCaptureInput({
@@ -189,7 +189,7 @@ export default function PhotoCaptureInput({
         {isUploading ? 'Subiendo...' : (!multiple && value ? changeLabel : uploadLabel)}
         <input
           type="file"
-          accept="image/*"
+          accept={IMAGE_INPUT_ACCEPT}
           multiple={multiple}
           className="hidden"
           onChange={handleFileInputChange}
@@ -200,7 +200,7 @@ export default function PhotoCaptureInput({
       <input
         ref={captureInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_INPUT_ACCEPT}
         capture="environment"
         className="hidden"
         onChange={handleFileInputChange}

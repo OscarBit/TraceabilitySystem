@@ -132,4 +132,31 @@ describe('PhotoCaptureInput', () => {
       expect(onError).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('explicitly accepts .heic and .heif files in file inputs and uploads raw HEIC files', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockResolvedValue({
+      ok: true,
+      json: async () => ({ url: '/uploads/converted_iphone.webp' }),
+    });
+
+    const onChange = vi.fn();
+    render(<PhotoCaptureInput value="" onChange={onChange} />);
+
+    const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+    expect(inputs.length).toBeGreaterThanOrEqual(2);
+    inputs.forEach((inp) => {
+      expect(inp.getAttribute('accept')).toBe('image/*,.heic,.heif');
+    });
+
+    const heicFile = new File(['heic-binary'], 'IMG_0099.HEIC', { type: 'application/octet-stream' });
+    fireEvent.change(inputs[0], { target: { files: [heicFile] } });
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/upload/image',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) })
+      );
+      expect(onChange).toHaveBeenCalledWith('/uploads/converted_iphone.webp');
+    });
+  });
 });

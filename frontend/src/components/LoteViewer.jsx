@@ -35,7 +35,6 @@ export default function LoteViewer() {
   const [recortePesoCt, setRecortePesoCt] = useState('');
   const [recorteNota, setRecorteNota] = useState('');
   const [recorteFotoUrl, setRecorteFotoUrl] = useState('');
-  const [isUploadingRecorteFoto, setIsUploadingRecorteFoto] = useState(false);
   const [isSavingRecorte, setIsSavingRecorte] = useState(false);
 
   // Reimpresión QRs individuales (Admin y Operador)
@@ -57,7 +56,6 @@ export default function LoteViewer() {
 
   // Estado & Foto del Lote
   const [isUpdatingEstado, setIsUpdatingEstado] = useState(false);
-  const [isUploadingLoteFoto, setIsUploadingLoteFoto] = useState(false);
 
   // Notas del Lote
   const [nuevaNota, setNuevaNota] = useState('');
@@ -71,7 +69,6 @@ export default function LoteViewer() {
   const [entregaPortadorId, setEntregaPortadorId] = useState('');
   const [identidadVerificada, setIdentidadVerificada] = useState(false);
   const [entregaFotoUrl, setEntregaFotoUrl] = useState('');
-  const [isUploadingEntregaFoto, setIsUploadingEntregaFoto] = useState(false);
   const [entregaNota, setEntregaNota] = useState('');
   const [cerrarLote, setCerrarLote] = useState(false);
   const [motivoDiscrepancia, setMotivoDiscrepancia] = useState('');
@@ -84,7 +81,6 @@ export default function LoteViewer() {
   const [entregaAprovPesoCt, setEntregaAprovPesoCt] = useState('');
   const [entregaAprovNota, setEntregaAprovNota] = useState('');
   const [entregaAprovFotoUrl, setEntregaAprovFotoUrl] = useState('');
-  const [isUploadingAprovFoto, setIsUploadingAprovFoto] = useState(false);
 
   // Acta "Recibido a Satisfacción"
   const [actaEntrega, setActaEntrega] = useState(null);
@@ -114,20 +110,6 @@ export default function LoteViewer() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const uploadWebpImage = async (file) => {
-    const formPayload = new FormData();
-    formPayload.append('file', file);
-    const res = await fetchAuth('/upload/image', {
-      method: 'POST',
-      body: formPayload,
-    });
-    if (!res.ok) {
-      throw new Error('Error al subir la fotografía');
-    }
-    const data = await res.json();
-    return data.url;
   };
 
   const handlePasarEnProceso = async () => {
@@ -241,59 +223,10 @@ export default function LoteViewer() {
     }
   };
 
-  const handleEntregaFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingEntregaFoto(true);
-    try {
-      const url = await uploadWebpImage(file);
-      setEntregaFotoUrl(url);
-    } catch (err) {
-      console.error(err);
-      useToastStore.getState().addToast({
-        type: 'error',
-        title: 'Error de conexión',
-        message: err.message || 'Error de conexión al subir la fotografía',
-      });
-    } finally {
-      setIsUploadingEntregaFoto(false);
-    }
-  };
-
   const togglePiedraSelection = (piedraId) => {
     setSelectedPiedraIds((prev) =>
       prev.includes(piedraId) ? prev.filter((id) => id !== piedraId) : [...prev, piedraId]
     );
-  };
-
-  const handleRecorteFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingRecorteFoto(true);
-    try {
-      const url = await uploadWebpImage(file);
-      setRecorteFotoUrl(url);
-    } catch (err) {
-      console.error(err);
-      useToastStore.getState().addToast({ type: 'error', title: 'Error de conexión', message: err.message || 'Error al subir la fotografía' });
-    } finally {
-      setIsUploadingRecorteFoto(false);
-    }
-  };
-
-  const handleAprovFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingAprovFoto(true);
-    try {
-      const url = await uploadWebpImage(file);
-      setEntregaAprovFotoUrl(url);
-    } catch (err) {
-      console.error(err);
-      useToastStore.getState().addToast({ type: 'error', title: 'Error de conexión', message: err.message || 'Error al subir la fotografía' });
-    } finally {
-      setIsUploadingAprovFoto(false);
-    }
   };
 
   const handleRegistrarRecorteLote = async (e) => {
@@ -1295,7 +1228,7 @@ export default function LoteViewer() {
 
                   <button
                     type="submit"
-                    disabled={isSavingEntrega || isUploadingEntregaFoto || isUploadingAprovFoto}
+                    disabled={isSavingEntrega}
                     className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-sm cursor-pointer"
                   >
                     {isSavingEntrega ? 'Registrando Entrega...' : 'Registrar Entrega'}
@@ -1425,7 +1358,7 @@ export default function LoteViewer() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingRecorte || isUploadingRecorteFoto || !recorteNota.trim()}
+                  disabled={isSavingRecorte || !recorteNota.trim()}
                   className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
                 >
                   {isSavingRecorte ? 'Guardando...' : 'Guardar Recorte'}

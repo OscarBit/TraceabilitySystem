@@ -379,4 +379,54 @@ describe('DossierViewer & StoneViewer Dossier entry (CR Dossier Fina)', () => {
     expect(screen.getByRole('button', { name: 'Tallado 1' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tallado 2' })).not.toBeInTheDocument();
   });
+
+  it('converts manual .HEIC photo uploads in Dossier PhotoSlot via /upload/image to WebP', async () => {
+    const fetchSpy = vi.spyOn(api, 'fetchAuth').mockImplementation(async (url, opts) => {
+      if (url === '/upload/image' && opts?.method === 'POST') {
+        return { ok: true, json: async () => ({ url: '/uploads/dossier_heic_converted.webp' }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ...MOCK_DOSSIER,
+          fotos: {
+            ingreso_fotos_urls: ['/uploads/ing1.webp'],
+            desbaste_fotos_urls: [],
+            tallado_fotos_urls: [],
+            entregado_fotos_urls: [],
+          },
+        }),
+      };
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/trazabilidad/TRZ-2026-902-001R1/dossier']}>
+        <Routes>
+          <Route path="/trazabilidad/:id/dossier" element={<DossierViewer />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Inspección y Ejes de Corte/i)).toBeInTheDocument();
+    });
+
+    const slotInputs = Array.from(document.querySelectorAll('.photo-slot input[type="file"]'));
+    expect(slotInputs.length).toBeGreaterThan(1);
+    expect(slotInputs[1].getAttribute('accept')).toBe('image/*,.heic,.heif');
+
+    const heicFile = new File(['heic-bytes'], 'cristal_iphone.HEIC', { type: 'application/octet-stream' });
+    fireEvent.change(slotInputs[1], { target: { files: [heicFile] } });
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/upload/image',
+        expect.objectContaining({ method: 'POST', body: expect.any(FormData) })
+      );
+      expect(screen.getByAltText('Inspección y Ejes de Corte')).toHaveAttribute(
+        'src',
+        '/uploads/dossier_heic_converted.webp'
+      );
+    });
+  });
 });

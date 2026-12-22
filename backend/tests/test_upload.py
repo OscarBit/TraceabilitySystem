@@ -54,3 +54,82 @@ def test_upload_image_rejects_oversized_file(client):
         headers=_admin_headers(),
     )
     assert res.status_code == 413
+
+
+def _build_heic_bytes(width=240, height=120, orientation=None):
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    img = Image.new("RGB", (width, height), color="green")
+    save_kwargs = {"format": "HEIF", "quality": 80}
+    if orientation is not None:
+        exif = img.getexif()
+        exif[274] = orientation
+        save_kwargs["exif"] = exif.tobytes()
+
+    buf = io.BytesIO()
+    img.save(buf, **save_kwargs)
+    buf.seek(0)
+    return buf
+
+
+def test_upload_heic_image_converts_to_webp_and_applies_exif(client):
+    """Fotos .HEIC de iPhone (con rotación EXIF 6) deben convertirse a WebP vertical."""
+    buf = _build_heic_bytes(width=240, height=120, orientation=6)
+
+    res = client.post(
+        "/upload/image",
+        files={"file": ("IMG_4821.HEIC", buf, "image/heic")},
+        headers=_admin_headers(),
+    )
+    assert res.status_code == 200, res.text
+    url = res.json()["url"]
+    assert url.startswith("/uploads/") and url.endswith(".webp")
+
+    saved_path = url.lstrip("/")
+    try:
+        with Image.open(saved_path) as saved:
+            assert saved.format == "WEBP"
+            assert saved.height > saved.width, f"Expected portrait after EXIF transpose, got {saved.size}"
+    finally:
+        if os.path.exists(saved_path):
+            os.remove(saved_path)
+
+
+def test_upload_heic_with_octet_stream_mime_succeeds(client):
+    """En Windows/Chrome los .HEIC suelen llegar con application/octet-stream."""
+    buf = _build_heic_bytes(width=180, height=140)
+
+    res = client.post(
+        "/upload/image",
+        files={"file": ("foto_iphone.heic", buf, "application/octet-stream")},
+        headers=_admin_headers(),
+    )
+    assert res.status_code == 200, res.text
+    url = res.json()["url"]
+    saved_path = url.lstrip("/")
+    try:
+        assert os.path.exists(saved_path)
+    finally:
+        if os.path.exists(saved_path):
+            os.remove(saved_path)
+
+
+def test_upload_fake_heic_with_octet_stream_is_rejected(client):
+    """Un archivo corrupto o no-imagen renombrado a .heic debe ser rechazado con HTTP 400."""
+    res = client.post(
+        "/upload/image",
+        files={"file": ("fake.heic", io.BytesIO(b"MZ-not-a-real-heic-payload"), "application/octet-stream")},
+        headers=_admin_headers(),
+    )
+    assert res.status_code == 400
+
+
+def test_upload_non_image_extension_with_octet_stream_is_rejected(client):
+    """Archivos con extensión no permitida y application/octet-stream deben rechazarse antes de abrir."""
+    res = client.post(
+        "/upload/image",
+        files={"file": ("payload.exe", io.BytesIO(b"MZ-binary"), "application/octet-stream")},
+        headers=_admin_headers(),
+    )
+    assert res.status_code == 400

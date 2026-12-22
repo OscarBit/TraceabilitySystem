@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Fixed (CR-2026-019 — Soporte Nativo de Fotografías `.HEIC` / `.HEIF`)
+- **Backend (`backend/app/main.py`, `backend/requirements.txt`, `backend/tests/test_upload.py`)**:
+  - Integrado `pillow-heif` (`register_heif_opener()`) en `POST /upload/image` para decodificar nativamente fotografías `.HEIC` y `.HEIF` (iPhone/iOS), conservando su orientación vertical (`irot`/EXIF), normalizando el modo de color a `RGB` y almacenándolas como `.webp` estándar.
+  - Permitida la recepción segura de archivos con extensión `.heic`/`.heif` cuando el navegador o Windows envía `content_type` vacío o `application/octet-stream`, delegando la verificación binaria estricta a Pillow y rechazando con `HTTP 400` cualquier archivo falso o corrupto.
+- **Frontend (`imageUpload.js`, `PhotoCaptureInput.jsx`, `DossierViewer.jsx`, `LoteViewer.jsx`, `StoneViewer.jsx`)**:
+  - Ampliado el filtro de selección de archivos a `accept="image/*,.heic,.heif"` en `PhotoCaptureInput` y `DossierViewer`, omitiendo intentos fallidos de pre-compresión `<canvas>` en cliente para `.HEIC`/`.HEIF`.
+  - En los slots manuales de `DossierViewer`, los archivos `.HEIC`/`.HEIF` locales se convierten automáticamente a `.webp` vía `/upload/image` para garantizar su visualización e impresión PDF en Chrome/Edge.
+  - Eliminados manejadores legacy sin uso en `LoteViewer.jsx` y `StoneViewer.jsx`, y corregida vulnerabilidad transitiva de `parse5` en `package-lock.json` (`0` vulnerabilidades en `npm audit`).
+
 ### Fixed (CR-2026-018 — Eliminación de Redundancia y Herencia de Fotos entre Etapas)
 - **Frontend (`StoneViewer.jsx`, `DossierViewer.jsx`, `dossierTemplate.js`)**:
   - `StoneViewer.jsx` (`loadFormDataForState`) deja de heredar `fotos_urls` y `foto_url` de la etapa anterior al avanzar de estado, iniciando cada nueva etapa con lista de fotos vacía.

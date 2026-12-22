@@ -12,7 +12,7 @@ Tracker System requiere operar de forma autónoma, ligera y resiliente en entorn
 1. **Backend**: Python 3.12+ con **FastAPI**, validación estricta mediante **Pydantic** y ORM **SQLAlchemy**.
 2. **Persistencia**: **SQLite** (`sqlite:///./tracker.db` por defecto, configurable vía `DATABASE_URL`) respaldado por volumen persistente Docker (`app_tracker-data`) y migraciones no destructivas al arranque (`run_non_destructive_migrations`).
 3. **Frontend**: **React 19** + **Vite** + **Tailwind CSS v4** + **Zustand** + **React Router DOM**, servido detrás de proxy inverso (Nginx/Caddy).
-4. **Imágenes**: Endpoint `POST /upload/image` convierte cualquier imagen subida a formato **WebP** (calidad `80`, ancho máximo `1024px` con `Image.Resampling.LANCZOS`) usando **Pillow**, almacenándola en el volumen persistente `app_tracker-uploads` (`/uploads/{uuid}.webp`).
+4. **Imágenes**: Endpoint `POST /upload/image` convierte cualquier imagen subida (incluyendo formatos móviles `.HEIC` / `.HEIF` mediante `pillow-heif`) a formato **WebP** (calidad `80`, orientación EXIF normalizada, ancho máximo `1024px` con `Image.Resampling.LANCZOS`) usando **Pillow**, almacenándola en el volumen persistente `app_tracker-uploads` (`/uploads/{uuid}.webp`).
 
 ## Consecuencias
 

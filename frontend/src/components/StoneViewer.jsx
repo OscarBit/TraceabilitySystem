@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { useStoneStore } from '../store/useStoneStore';
@@ -43,13 +43,11 @@ export default function StoneViewer() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const qrToken = searchParams.get('token');
-  const fileInputRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('Ingreso');
   const [formData, setFormData] = useState({});
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
-  const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isAdminEditing, setIsAdminEditing] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
@@ -65,7 +63,6 @@ export default function StoneViewer() {
   const [splitRecortes, setSplitRecortes] = useState([{ peso_ct: '', plan_corte: '' }]);
   const [splitNota, setSplitNota] = useState('');
   const [splitFotoUrl, setSplitFotoUrl] = useState('');
-  const [isUploadingSplitFoto, setIsUploadingSplitFoto] = useState(false);
   const [isSplitting, setIsSplitting] = useState(false);
   const [recortesGenerados, setRecortesGenerados] = useState([]);
 
@@ -234,41 +231,6 @@ export default function StoneViewer() {
         notas_tratamiento: previousStateRecord.notas_tratamiento || '',
         fotos_tratamiento_urls: normalizeUrlList(previousStateRecord.fotos_tratamiento_urls),
       });
-    }
-  };
-
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    setIsUploading(true);
-    const formPayload = new FormData();
-    formPayload.append('file', file);
-
-    try {
-      const res = await fetchAuth('/upload/image', {
-        method: 'POST',
-        body: formPayload
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setFormData(prev => ({ ...prev, foto_url: data.url }));
-      } else {
-        useToastStore.getState().addToast({
-          type: 'error',
-          title: 'Error de carga',
-          message: 'Error al subir la imagen',
-        });
-      }
-    } catch (error) {
-      console.error(error);
-      useToastStore.getState().addToast({
-        type: 'error',
-        title: 'Error de conexión',
-        message: 'Error de conexión al subir la imagen',
-      });
-    } finally {
-      setIsUploading(false);
     }
   };
 
@@ -466,27 +428,6 @@ export default function StoneViewer() {
       });
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleSplitFotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingSplitFoto(true);
-    const formPayload = new FormData();
-    formPayload.append('file', file);
-    try {
-      const res = await fetchAuth('/upload/image', { method: 'POST', body: formPayload });
-      if (res.ok) {
-        const data = await res.json();
-        setSplitFotoUrl(data.url);
-      } else {
-        useToastStore.getState().addToast({ type: 'error', title: 'Error de carga', message: 'Error al subir la fotografía' });
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsUploadingSplitFoto(false);
     }
   };
 
@@ -1278,7 +1219,7 @@ export default function StoneViewer() {
               </button>
               <button
                 type="submit"
-                disabled={isSplitting || isUploadingSplitFoto || splitFormInvalid}
+                disabled={isSplitting || splitFormInvalid}
                 className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
               >
                 {isSplitting ? 'Guardando...' : 'Confirmar División'}
