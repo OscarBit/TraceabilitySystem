@@ -6,7 +6,7 @@ alembic
 python-dotenv
 pydantic
 pytest
-httpx
+httpx2
 python-multipart
 pyotp
 passlib[bcrypt]
