@@ -27,6 +27,8 @@ from app.schemas.base import (
     LoteEstadoUpdate,
     LoteProgramacionDesbasteUpdate,
     LoteRecorteCreate,
+    BatchPiedraEstadoRequest,
+    HistorialEstadoResponse,
     NotaLoteCreate,
     NotaLoteUpdate,
     NotaLoteResponse,
@@ -39,7 +41,14 @@ from app.utils.security import generate_qr_token
 from app.auth import get_current_user
 from app.utils.field_access import filter_fields_for_role
 from app.routers.ordenes import next_sequence_id, recalculate_orden_totals
-from app.routers.piedras import get_latest_historial, require_workshop_role, serialize_registro_recorte
+from app.routers.piedras import (
+    apply_piedra_estado_transition,
+    get_latest_historial,
+    lote_has_tratamiento,
+    require_workshop_role,
+    serialize_registro_recorte,
+    _serialize_historial_item,
+)
 
 router = APIRouter(prefix="/lotes", tags=["lotes"])
 
@@ -139,6 +148,7 @@ def _serialize_lote_detail(lote: Lote, db: Session, include_piedras: bool = True
         "peso_total_ct": lote.peso_total_ct,
         "tipo_piedra": lote.tipo_piedra,
         "calidad": lote.calidad,
+        "trazabilidad_por_pieza": bool(lote.trazabilidad_por_pieza or lote.calidad == CalidadLote.Fina),
         "modo_conteo": lote.modo_conteo or ModoConteoLote.Especifico,
         "peso_piedra_muestra_ct": lote.peso_piedra_muestra_ct,
         "estado_granel": lote.estado_granel,
@@ -228,6 +238,7 @@ def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_us
         peso_total_ct=lote_data.peso_total_ct,
         tipo_piedra=lote_data.tipo_piedra.strip() or "Esmeralda",
         calidad=lote_data.calidad,
+        trazabilidad_por_pieza=bool(lote_data.trazabilidad_por_pieza or lote_data.calidad == CalidadLote.Fina),
         modo_conteo=lote_data.modo_conteo,
         peso_piedra_muestra_ct=lote_data.peso_piedra_muestra_ct,
         estado_granel="Recibido",
@@ -243,7 +254,7 @@ def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_us
     recalculate_orden_totals(ot, db)
 
     piedras_generadas = []
-    if lote_data.calidad == CalidadLote.Fina:
+    if nuevo_lote.trazabilidad_por_pieza:
         for i in range(1, lote_data.cantidad_piedras + 1):
             piedra_id = f"{lote_id}-{i:03d}"
             piedra_qr = generate_qr_token(piedra_id)
@@ -266,6 +277,7 @@ def create_lote(lote_data: LoteCreate, db: Session = Depends(get_db), current_us
             "qr_token": lote_qr,
             "tipo_piedra": nuevo_lote.tipo_piedra,
             "calidad": nuevo_lote.calidad,
+            "trazabilidad_por_pieza": bool(nuevo_lote.trazabilidad_por_pieza),
             "modo_conteo": nuevo_lote.modo_conteo,
             "peso_piedra_muestra_ct": nuevo_lote.peso_piedra_muestra_ct,
             "cantidad_piedras": nuevo_lote.cantidad_piedras,
@@ -302,6 +314,11 @@ def update_lote(
                 detail="No se puede convertir entre calidad Fina y Comercial después de crear el lote",
             )
         lote.calidad = data.calidad
+    if data.trazabilidad_por_pieza is not None and data.trazabilidad_por_pieza != bool(lote.trazabilidad_por_pieza):
+        raise HTTPException(
+            status_code=400,
+            detail="No se puede cambiar el modo de trazabilidad (por pieza vs. a granel) después de crear el lote",
+        )
     if data.portador_id is not None:
         _validate_portador(data.portador_id, db)
         lote.portador_id = data.portador_id
@@ -571,10 +588,11 @@ def create_entrega_lote(
         )
 
     is_fina = lote.calidad == CalidadLote.Fina
-    if is_fina and data.aprovechamiento_recortes is True:
+    is_trazable = bool(lote.trazabilidad_por_pieza) or is_fina
+    if is_trazable and data.aprovechamiento_recortes is True:
         raise HTTPException(
             status_code=422,
-            detail="En lotes de calidad Fina los recortes deben registrarse directamente sobre la piedra (/piedras/{id}/split)",
+            detail="En lotes con trazabilidad por pieza los recortes deben registrarse directamente sobre la piedra (/piedras/{id}/split)",
         )
 
     target_portador_id = data.portador_id or lote.portador_id
@@ -592,16 +610,18 @@ def create_entrega_lote(
     new_piedras = (lote.piedras_entregadas or 0) + data.piedras_entregadas
     new_quilates = round((lote.quilates_entregados or 0.0) + data.quilates_entregados, 4)
 
-    if round(new_quilates, 4) > round(lote.peso_total_ct, 4):
+    has_trat = lote_has_tratamiento(db, lote)
+    max_peso_lote = round(lote.peso_total_ct * 1.10, 4) if has_trat else round(lote.peso_total_ct, 4)
+    if round(new_quilates, 4) > max_peso_lote:
         raise HTTPException(
             status_code=400,
-            detail=f"Los quilates entregados acumulados ({new_quilates} ct) superan el peso del lote ({lote.peso_total_ct} ct)",
+            detail=f"Los quilates entregados acumulados ({new_quilates} ct) superan el peso máximo del lote ({max_peso_lote} ct)",
         )
 
     piedras_a_entregar: list[Piedra] = []
-    total_esperado_fina = len(lote.piedras) if (is_fina and lote.piedras) else lote.cantidad_piedras
+    total_esperado_trazable = len(lote.piedras) if (is_trazable and lote.piedras) else lote.cantidad_piedras
     wants_recorte_log = (
-        not is_fina
+        not is_trazable
         and (
             bool(data.aprovechamiento_recortes)
             or bool(data.foto_aprovechamiento_url)
@@ -609,11 +629,11 @@ def create_entrega_lote(
         )
     )
 
-    if is_fina:
-        if new_piedras > total_esperado_fina:
+    if is_trazable:
+        if new_piedras > total_esperado_trazable:
             raise HTTPException(
                 status_code=400,
-                detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total de piedras registradas en el lote Fina ({total_esperado_fina})",
+                detail=f"Las piedras entregadas acumuladas ({new_piedras}) superan el total de piedras registradas en el lote ({total_esperado_trazable})",
             )
         if data.piedra_ids is not None and len(data.piedra_ids) > 0:
             if len(data.piedra_ids) != len(set(data.piedra_ids)):
@@ -631,7 +651,7 @@ def create_entrega_lote(
                     raise HTTPException(status_code=400, detail=f"La piedra {pid} ya fue entregada")
                 piedras_a_entregar.append(piedra)
 
-        if new_piedras < total_esperado_fina and data.cerrar_lote:
+        if new_piedras < total_esperado_trazable and data.cerrar_lote:
             if not data.motivo_discrepancia or not data.motivo_discrepancia.strip():
                 raise HTTPException(
                     status_code=422,
@@ -744,8 +764,8 @@ def create_entrega_lote(
     lote.piedras_entregadas = new_piedras
     lote.quilates_entregados = new_quilates
 
-    if is_fina:
-        if new_piedras == total_esperado_fina:
+    if is_trazable:
+        if new_piedras == total_esperado_trazable:
             lote.estado_granel = "Entregado"
             lote.fecha_entrega = now
         elif data.cerrar_lote:
@@ -818,3 +838,38 @@ def anular_lote(id: str, data: LoteAnular, db: Session = Depends(get_db), curren
 
     db.commit()
     return {"message": "Lote anulado exitosamente", "is_active": 0}
+
+
+@router.post("/{id}/piedras/batch-estado", response_model=List[HistorialEstadoResponse])
+def batch_update_piedras_estado(
+    id: str,
+    data: BatchPiedraEstadoRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+    lote = db.query(Lote).filter(Lote.id == id).first()
+    if not lote:
+        raise HTTPException(status_code=404, detail="Lote no encontrado")
+    if lote.is_active == 0:
+        raise HTTPException(status_code=400, detail="No se puede modificar un lote anulado")
+    if not (lote.trazabilidad_por_pieza or lote.calidad == CalidadLote.Fina):
+        raise HTTPException(status_code=400, detail="Este lote se gestiona a granel y no tiene piezas individuales")
+
+    resultados = []
+    for item in data.items:
+        piedra = db.query(Piedra).filter(Piedra.id == item.piedra_id, Piedra.lote_id == lote.id).first()
+        if not piedra:
+            raise HTTPException(status_code=404, detail=f"Piedra {item.piedra_id} no encontrada en este lote")
+        hist = apply_piedra_estado_transition(db, piedra, item, current_user, auto_commit=False)
+        resultados.append(hist)
+
+    db.commit()
+    for hist in resultados:
+        db.refresh(hist)
+
+    return filter_fields_for_role(
+        "HistorialEstadoPiedra",
+        [_serialize_historial_item(h) for h in resultados],
+        current_user.rol,
+    )

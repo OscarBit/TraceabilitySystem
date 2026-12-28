@@ -54,6 +54,9 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN fecha_aprobacion_talla DATETIME"))
             if "aprobacion_talla_medio" not in lote_cols:
                 conn.execute(text("ALTER TABLE lotes ADD COLUMN aprobacion_talla_medio VARCHAR(30)"))
+            if "trazabilidad_por_pieza" not in lote_cols:
+                conn.execute(text("ALTER TABLE lotes ADD COLUMN trazabilidad_por_pieza BOOLEAN NOT NULL DEFAULT 0"))
+                conn.execute(text("UPDATE lotes SET trazabilidad_por_pieza = 1 WHERE calidad = 'Fina'"))
 
         if "piedras" in inspector.get_table_names():
             piedra_cols = {col["name"] for col in inspector.get_columns("piedras")}
@@ -81,6 +84,8 @@ def run_non_destructive_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE ordenes_trabajo ADD COLUMN cliente_id INTEGER"))
             if "responsable_recepcion_id" not in ot_cols:
                 conn.execute(text("ALTER TABLE ordenes_trabajo ADD COLUMN responsable_recepcion_id INTEGER"))
+            if "desglose_figuras" not in ot_cols:
+                conn.execute(text("ALTER TABLE ordenes_trabajo ADD COLUMN desglose_figuras JSON"))
 
             # If legacy 1:1 ordenes_trabajo had lote_id NOT NULL, backfill lotes.orden_trabajo_id and rebuild table
             if "lote_id" in ot_cols:

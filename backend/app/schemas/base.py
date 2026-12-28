@@ -57,6 +57,26 @@ class ProcesoResponse(ProcesoBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+# Tratamiento (Catálogo reutilizable)
+class TratamientoBase(BaseModel):
+    nombre: str = Field(..., min_length=1)
+    descripcion: Optional[str] = None
+
+    @field_validator("nombre")
+    @classmethod
+    def check_nombre_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("El nombre del tratamiento es obligatorio.")
+        return cleaned
+
+class TratamientoCreate(TratamientoBase):
+    pass
+
+class TratamientoResponse(TratamientoBase):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+
 # Ubicacion (Áreas de custodia)
 class UbicacionBase(BaseModel):
     nombre: str
@@ -78,6 +98,7 @@ class LoteCreate(BaseModel):
     portador_id: int
     tipo_piedra: str = "Esmeralda"
     calidad: CalidadLote = CalidadLote.Fina
+    trazabilidad_por_pieza: Optional[bool] = None
     modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
     peso_piedra_muestra_ct: Optional[float] = Field(default=None, gt=0)
     rucom: Optional[str] = None
@@ -92,9 +113,14 @@ class LoteCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_modo_conteo(self) -> "LoteCreate":
+        if self.calidad == CalidadLote.Fina:
+            self.trazabilidad_por_pieza = True
+        elif self.trazabilidad_por_pieza is None:
+            self.trazabilidad_por_pieza = False
+
         if self.modo_conteo == ModoConteoLote.Estimado:
-            if self.calidad == CalidadLote.Fina:
-                raise ValueError("El conteo estimado solo aplica para lotes a granel (Comercial_A/B/C), no para calidad Fina.")
+            if self.calidad == CalidadLote.Fina or self.trazabilidad_por_pieza:
+                raise ValueError("El conteo estimado solo aplica para lotes a granel (no para lotes con trazabilidad por pieza).")
             if self.peso_piedra_muestra_ct is None:
                 raise ValueError("El peso de la piedra muestra (peso_piedra_muestra_ct) es obligatorio en modo Estimado.")
             if self.peso_piedra_muestra_ct > self.peso_total_ct:
@@ -109,6 +135,7 @@ class LoteCreate(BaseModel):
 class LoteUpdate(BaseModel):
     tipo_piedra: Optional[str] = None
     calidad: Optional[CalidadLote] = None
+    trazabilidad_por_pieza: Optional[bool] = None
     portador_id: Optional[int] = None
 
 class LoteEstadoUpdate(BaseModel):
@@ -224,6 +251,7 @@ class LoteResponse(BaseModel):
     qr_token: Optional[str] = None
     tipo_piedra: str
     calidad: CalidadLote
+    trazabilidad_por_pieza: bool = False
     modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
     peso_piedra_muestra_ct: Optional[float] = None
     cantidad_piedras: int
@@ -266,6 +294,7 @@ class LoteDetailResponse(BaseModel):
     peso_total_ct: float
     tipo_piedra: str
     calidad: CalidadLote
+    trazabilidad_por_pieza: bool = False
     modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
     peso_piedra_muestra_ct: Optional[float] = None
     estado_granel: str
@@ -394,11 +423,13 @@ class PiedraRevertirRequest(BaseModel):
 class DossierFotosResponse(BaseModel):
     lote_foto_url: Optional[str] = None
     ingreso_foto_url: Optional[str] = None
+    tratamiento_foto_url: Optional[str] = None
     desbaste_foto_url: Optional[str] = None
     tallado_foto_url: Optional[str] = None
     entregado_foto_url: Optional[str] = None
     recorte_foto_url: Optional[str] = None
     ingreso_fotos_urls: List[str] = []
+    tratamiento_fotos_urls: List[str] = []
     desbaste_fotos_urls: List[str] = []
     tallado_fotos_urls: List[str] = []
     entregado_fotos_urls: List[str] = []
@@ -416,6 +447,7 @@ class PiedraDossierResponse(BaseModel):
     orden_trabajo_id: Optional[str] = None
     tipo_piedra: str
     calidad: str
+    trazabilidad_por_pieza: bool = True
     estado_actual: str
     es_recorte: bool = False
     piedra_padre_id: Optional[str] = None
@@ -424,6 +456,7 @@ class PiedraDossierResponse(BaseModel):
     plan_corte: Optional[str] = None
     cristal_original_ct: Optional[float] = None
     peso_ingreso_ct: Optional[float] = None
+    peso_tratamiento_ct: Optional[float] = None
     peso_desbaste_ct: Optional[float] = None
     peso_tallado_ct: Optional[float] = None
     peso_entregado_ct: Optional[float] = None
@@ -523,6 +556,66 @@ class HistorialEstadoResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 # Orden de Trabajo
+class FiguraDesgloseItem(BaseModel):
+    figura: str = Field(..., min_length=1)
+    cantidad_piedras: int = Field(..., ge=0)
+    quilates: float = Field(..., ge=0)
+
+    @field_validator("figura")
+    @classmethod
+    def check_figura_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("El nombre de la figura es obligatorio.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def check_consistency(self) -> "FiguraDesgloseItem":
+        if (self.cantidad_piedras > 0 and self.quilates <= 0) or (self.quilates > 0 and self.cantidad_piedras <= 0):
+            raise ValueError(
+                f"Inconsistencia en figura '{self.figura}': cantidad_piedras y quilates deben ser ambos > 0 o ambos 0."
+            )
+        return self
+
+
+class BatchPiedraItemUpdate(BaseModel):
+    piedra_id: str
+    estado: EstadoPiedra
+    peso_ct: Optional[float] = None
+    longitud_mm: Optional[float] = None
+    ancho_mm: Optional[float] = None
+    profundo_mm: Optional[float] = None
+    plan_corte: Optional[str] = None
+    proceso_id: Optional[int] = None
+    ubicacion_id: Optional[int] = None
+    tallador_id: Optional[int] = None
+    foto_url: Optional[str] = None
+    fotos_urls: Optional[List[str]] = None
+    notas: Optional[str] = None
+    requiere_tratamiento: Optional[bool] = None
+    tipos_tratamiento: Optional[List[str]] = None
+    peso_post_tratamiento_ct: Optional[float] = Field(default=None, ge=0)
+    notas_tratamiento: Optional[str] = None
+    fotos_tratamiento_urls: Optional[List[str]] = None
+    qr_token: Optional[str] = None
+
+    @field_validator("foto_url")
+    @classmethod
+    def check_foto_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_foto_url(v)
+
+    @field_validator("fotos_urls", "fotos_tratamiento_urls")
+    @classmethod
+    def check_fotos_list(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        return [u for item in v if (u := validate_safe_foto_url(item))]
+
+
+class BatchPiedraEstadoRequest(BaseModel):
+    items: List[BatchPiedraItemUpdate] = Field(..., min_length=1)
+
+
 class OrdenTrabajoCerrar(BaseModel):
     responsable_entrega_id: Optional[int] = None
     identidad_verificada: bool = True
@@ -538,6 +631,7 @@ class OrdenTrabajoCerrar(BaseModel):
     quilates_sin_especificar: Optional[float] = Field(default=None, ge=0)
     piedras_sin_tratamiento: Optional[int] = Field(default=None, ge=0)
     quilates_sin_tratamiento: Optional[float] = Field(default=None, ge=0)
+    desglose_figuras: Optional[List[FiguraDesgloseItem]] = None
 
     valor_por_quilate: Optional[float] = Field(default=None, ge=0)
     fecha_facturacion: Optional[datetime] = None
@@ -571,6 +665,17 @@ class OrdenTrabajoCerrar(BaseModel):
             raise ValueError(
                 f"La suma de quilates del desglose ({round(total_quilates_cat, 4)} ct) supera los quilates entregados ({self.quilates_entregados} ct)."
             )
+        if self.desglose_figuras:
+            total_p_fig = sum(item.cantidad_piedras for item in self.desglose_figuras)
+            total_q_fig = sum(item.quilates for item in self.desglose_figuras)
+            if self.piedras_entregadas is not None and total_p_fig > self.piedras_entregadas:
+                raise ValueError(
+                    f"La suma de piedras del desglose por figuras ({total_p_fig}) supera las piedras entregadas ({self.piedras_entregadas})."
+                )
+            if self.quilates_entregados is not None and round(total_q_fig, 4) > round(self.quilates_entregados, 4):
+                raise ValueError(
+                    f"La suma de quilates del desglose por figuras ({round(total_q_fig, 4)} ct) supera los quilates entregados ({self.quilates_entregados} ct)."
+                )
         return self
 
 class OrdenTrabajoFacturacionUpdate(BaseModel):
@@ -579,6 +684,7 @@ class OrdenTrabajoFacturacionUpdate(BaseModel):
     fecha_facturacion: Optional[datetime] = None
     nota_proceso: Optional[str] = None
     nota_figuras: Optional[str] = None
+    desglose_figuras: Optional[List[FiguraDesgloseItem]] = None
 
 class OrdenTrabajoCreate(BaseModel):
     cliente_id: int
@@ -598,11 +704,13 @@ class OrdenTrabajoAdminUpdate(BaseModel):
     notas_recepcion: Optional[str] = None
     nota_proceso: Optional[str] = None
     nota_figuras: Optional[str] = None
+    desglose_figuras: Optional[List[FiguraDesgloseItem]] = None
 
 class OrdenLoteSummary(BaseModel):
     id: str
     tipo_piedra: str
     calidad: CalidadLote
+    trazabilidad_por_pieza: bool = False
     modo_conteo: ModoConteoLote = ModoConteoLote.Especifico
     peso_piedra_muestra_ct: Optional[float] = None
     cantidad_piedras: int
@@ -645,6 +753,7 @@ class OrdenTrabajoResponse(BaseModel):
     quilates_sin_especificar: Optional[float] = None
     piedras_sin_tratamiento: Optional[int] = None
     quilates_sin_tratamiento: Optional[float] = None
+    desglose_figuras: Optional[List[FiguraDesgloseItem]] = None
 
     valor_por_quilate: Optional[float] = None
     total_facturar: Optional[float] = None

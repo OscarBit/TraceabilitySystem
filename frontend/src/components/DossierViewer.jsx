@@ -248,6 +248,7 @@ export default function DossierViewer() {
 
   const [dossier, setDossier] = useState(null);
   const [photos, setPhotos] = useState({});
+  const [companyName, setCompanyName] = useState('DABOGems');
   const [globalContain, setGlobalContain] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -315,7 +316,7 @@ export default function DossierViewer() {
   };
 
   const handleDownloadHtm = () => {
-    const html = buildStandaloneDossierHtml(dossier?.piedra_id || id, pagesRef.current);
+    const html = buildStandaloneDossierHtml(dossier?.piedra_id || id, pagesRef.current, companyName);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -381,8 +382,10 @@ export default function DossierViewer() {
   const loteRefText = dossier.es_recorte
     ? `${dossier.lote_id} (Recorte de ${dossier.piedra_padre_id})`
     : `${dossier.lote_id} (${dossier.piedra_id})`;
+  const isSimplified = dossier.calidad !== 'Fina';
+  const hasDesbaste = !isSimplified || dossier.peso_desbaste_ct != null || Boolean(dossier.fotos?.desbaste_foto_url) || Boolean(dossier.notas?.Desbaste);
   const hasTratamiento = Boolean(dossier.requiere_tratamiento);
-  const totalPages = hasTratamiento ? 5 : 4;
+  const totalPages = 3 + (hasDesbaste ? 1 : 0) + (hasTratamiento ? 1 : 0);
   const tiposTratamientoList = Array.isArray(dossier.tipos_tratamiento)
     ? dossier.tipos_tratamiento.filter(Boolean)
     : [];
@@ -450,7 +453,7 @@ export default function DossierViewer() {
         </div>
         <div className="text-center pl-6 shrink-0">
           <div className="w-44 border-b border-[#022017]/40 pb-1 mb-1">
-            <span className="font-serif italic text-sm text-[#043927]" contentEditable suppressContentEditableWarning>Esmeraldas MZ</span>
+            <span className="font-serif italic text-sm text-[#043927]" contentEditable suppressContentEditableWarning>{companyName || 'DABOGems'}</span>
           </div>
           <span className="text-[9px] uppercase tracking-widest text-gray-400 block" contentEditable suppressContentEditableWarning>Control de Calidad y Trazabilidad</span>
         </div>
@@ -501,6 +504,17 @@ export default function DossierViewer() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <label className="text-xs text-[#e6c875] flex items-center gap-1.5">
+            <span>Empresa:</span>
+            <input
+              type="text"
+              aria-label="Nombre de compañía en formato"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="DABOGems"
+              className="bg-white/10 border border-[#d4af37]/50 rounded px-2 py-1 text-xs text-white w-32 focus:outline-none focus:border-[#d4af37]"
+            />
+          </label>
           <label className="text-xs text-[#e6c875] flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -545,7 +559,7 @@ export default function DossierViewer() {
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
               <div>
                 <span className="font-serif text-2xl font-bold tracking-widest text-[#022017]" contentEditable suppressContentEditableWarning>
-                  ESMERALDAS MZ
+                  {companyName || 'DABOGems'}
                 </span>
                 <p className="text-[10px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold mt-1" contentEditable suppressContentEditableWarning>
                   Esmeraldas · Legado Colombiano
@@ -583,7 +597,7 @@ export default function DossierViewer() {
             </div>
 
             <div className="grid grid-cols-12 gap-4 flex-1 min-h-0 my-1">
-              <div className="col-span-7 flex flex-col h-full min-h-0">
+              <div className={`${isSimplified ? 'col-span-12' : 'col-span-7'} flex flex-col h-full min-h-0`}>
                 <PhotoSlot
                   slotKey="fig1_1"
                   label={`Cristal Original (${cristalStr})`}
@@ -599,6 +613,7 @@ export default function DossierViewer() {
                 </div>
               </div>
 
+              {!isSimplified && (
               <div className="col-span-5 flex flex-col gap-3 h-full min-h-0">
                 <div className="flex-1 flex flex-col min-h-0">
                   <PhotoSlot
@@ -627,6 +642,7 @@ export default function DossierViewer() {
                   <span contentEditable suppressContentEditableWarning>{dossier.es_recorte ? 'Recorte' : 'Gema Principal'}</span>
                 </div>
               </div>
+              )}
             </div>
 
             <div className="mt-3 bg-white border border-gray-200 p-3.5 rounded-sm shadow-sm grid grid-cols-3 gap-4 shrink-0">
@@ -661,12 +677,13 @@ export default function DossierViewer() {
         </section>
 
         {/* PÁGINA 2: ETAPA 02 (RECORTE Y DESBASTE) */}
+        {hasDesbaste && (
         <section className="a4-page">
           <div className="luxury-border" />
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
               <div>
-                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>ESMERALDAS MZ</span>
+                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>{companyName || 'DABOGems'}</span>
                 <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold">Registro de Trazabilidad Gemológica</span>
               </div>
               <div className="text-right">
@@ -754,6 +771,7 @@ export default function DossierViewer() {
             </div>
           </div>
         </section>
+        )}
 
         {/* PÁGINA 3: ETAPA 03 (TALLA TERMINADA & RENDIMIENTO) */}
         <section className="a4-page">
@@ -761,7 +779,7 @@ export default function DossierViewer() {
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
               <div>
-                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>ESMERALDAS MZ</span>
+                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>{companyName || 'DABOGems'}</span>
                 <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold">Registro de Trazabilidad Gemológica</span>
               </div>
               <div className="text-right">
@@ -890,7 +908,7 @@ export default function DossierViewer() {
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
               <div>
-                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>ESMERALDAS MZ</span>
+                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>{companyName || 'DABOGems'}</span>
                 <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold">Registro de Trazabilidad Gemológica</span>
               </div>
               <div className="text-right">
@@ -998,7 +1016,7 @@ export default function DossierViewer() {
           <div className="pt-11 px-14 shrink-0">
             <div className="flex justify-between items-end border-b border-[#d4af37]/40 pb-3">
               <div>
-                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>ESMERALDAS MZ</span>
+                <span className="font-serif text-xl font-bold tracking-widest text-[#022017] block" contentEditable suppressContentEditableWarning>{companyName || 'DABOGems'}</span>
                 <span className="text-[9px] uppercase tracking-[0.25em] text-[#8f6f1a] font-semibold">Registro de Trazabilidad Gemológica</span>
               </div>
               <div className="text-right">
@@ -1026,7 +1044,7 @@ export default function DossierViewer() {
             </div>
 
             <div className="grid grid-cols-12 gap-4 flex-1 min-h-0 my-3">
-              <div className="col-span-7 flex flex-col h-full min-h-0">
+              <div className={`${isSimplified ? 'col-span-12' : 'col-span-7'} flex flex-col h-full min-h-0`}>
                 <PhotoSlot
                   slotKey="fig_entrega_1"
                   label="Vista Frontal (Principal)"
@@ -1042,6 +1060,7 @@ export default function DossierViewer() {
                 </div>
               </div>
 
+              {!isSimplified && (
               <div className="col-span-5 flex flex-col gap-3 h-full min-h-0">
                 <div className="flex-1 flex flex-col min-h-0">
                   <PhotoSlot
@@ -1070,6 +1089,7 @@ export default function DossierViewer() {
                   <span contentEditable suppressContentEditableWarning>Gema Terminada</span>
                 </div>
               </div>
+              )}
             </div>
 
             {renderClosingSpecs(hasTratamiento)}

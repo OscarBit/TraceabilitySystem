@@ -38,6 +38,7 @@ router = APIRouter(prefix="/piedras", tags=["piedras"])
 WORKSHOP_ROLES = (RolPersona.Administrador, RolPersona.Operador, RolPersona.Tallador)
 ESTADOS_ORDEN = [
     EstadoPiedra.Ingreso,
+    EstadoPiedra.Tratamiento,
     EstadoPiedra.Desbaste,
     EstadoPiedra.Tallado,
     EstadoPiedra.Entregado,
@@ -65,7 +66,39 @@ def _validate_lote_y_ot_abiertos(db: Session, piedra: Piedra) -> Optional[Lote]:
     return lote
 
 
-def _validate_lote_weight_limit(db: Session, lote: Optional[Lote], piedra_id: str, peso_ct: float) -> None:
+def lote_has_tratamiento(
+    db: Session,
+    lote: Optional[Lote],
+    extra_requiere_tratamiento: bool = False,
+) -> bool:
+    if extra_requiere_tratamiento:
+        return True
+    if not lote:
+        return False
+    piedra_ids = [p.id for p in lote.piedras]
+    if not piedra_ids:
+        return False
+    has_trat = (
+        db.query(HistorialEstadoPiedra.id)
+        .filter(
+            HistorialEstadoPiedra.piedra_id.in_(piedra_ids),
+            (
+                (HistorialEstadoPiedra.requiere_tratamiento == True)  # noqa: E712
+                | (HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Tratamiento)
+            ),
+        )
+        .first()
+    )
+    return has_trat is not None
+
+
+def _validate_lote_weight_limit(
+    db: Session,
+    lote: Optional[Lote],
+    piedra_id: str,
+    peso_ct: float,
+    req_trat: bool = False,
+) -> None:
     if not lote:
         return
     suma_otros = 0.0
@@ -75,10 +108,17 @@ def _validate_lote_weight_limit(db: Session, lote: Optional[Lote], piedra_id: st
             if otra_hist and otra_hist.peso_ct is not None:
                 suma_otros += otra_hist.peso_ct
 
-    if round(suma_otros + peso_ct, 4) > round(lote.peso_total_ct, 4):
+    has_trat = lote_has_tratamiento(db, lote, extra_requiere_tratamiento=req_trat)
+    max_lote_peso = _max_peso_permitido(lote.peso_total_ct, has_trat)
+    if round(suma_otros + peso_ct, 4) > max_lote_peso:
+        msg = (
+            f"La suma de los pesos ({round(suma_otros + peso_ct, 4)} ct) excede el peso máximo permitido con tratamiento del lote ({max_lote_peso} ct)"
+            if has_trat
+            else f"La suma de los pesos ({round(suma_otros + peso_ct, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)"
+        )
         raise HTTPException(
             status_code=400,
-            detail=f"La suma de los pesos ({round(suma_otros + peso_ct, 4)} ct) excede el peso total del lote ({lote.peso_total_ct} ct)",
+            detail=msg,
         )
 
 
@@ -150,12 +190,15 @@ def _max_peso_permitido(peso_ref: float, requiere_tratamiento: bool) -> float:
 
 
 def _resolve_tratamiento_para_estado(
-    data: PiedraEstadoUpdate,
+    data: Any,
     ref_hist: Optional[HistorialEstadoPiedra],
     preserve_existing_photos: bool = False,
 ) -> tuple[bool, list[str], list[str]]:
     if data.requiere_tratamiento is None:
-        req_trat = bool(ref_hist.requiere_tratamiento) if ref_hist else False
+        if getattr(data, "estado", None) == EstadoPiedra.Tratamiento:
+            req_trat = True
+        else:
+            req_trat = bool(ref_hist.requiere_tratamiento) if ref_hist else False
     else:
         req_trat = bool(data.requiere_tratamiento)
 
@@ -231,18 +274,22 @@ def _resolve_plan_corte_para_estado(
             raise HTTPException(status_code=404, detail="Proceso no encontrado")
         resolved = proceso.nombre
 
-    if estado == EstadoPiedra.Desbaste and not resolved:
-        ingreso_hist = (
-            db.query(HistorialEstadoPiedra)
-            .filter(
-                HistorialEstadoPiedra.piedra_id == piedra_id,
-                HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+    if estado != EstadoPiedra.Ingreso and not resolved:
+        latest_hist = get_latest_historial(db, piedra_id)
+        if latest_hist and latest_hist.plan_corte:
+            resolved = latest_hist.plan_corte
+        elif estado == EstadoPiedra.Desbaste:
+            ingreso_hist = (
+                db.query(HistorialEstadoPiedra)
+                .filter(
+                    HistorialEstadoPiedra.piedra_id == piedra_id,
+                    HistorialEstadoPiedra.estado_registrado == EstadoPiedra.Ingreso,
+                )
+                .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
+                .first()
             )
-            .order_by(HistorialEstadoPiedra.fecha_actualizacion.asc(), HistorialEstadoPiedra.id.asc())
-            .first()
-        )
-        if ingreso_hist:
-            resolved = ingreso_hist.plan_corte
+            if ingreso_hist:
+                resolved = ingreso_hist.plan_corte
     return resolved
 
 
@@ -275,19 +322,14 @@ def _serialize_piedra_summary(piedra: Piedra, db: Session) -> dict:
     }
 
 
-@router.post("/{id}/estado", response_model=HistorialEstadoResponse)
-def update_piedra_estado(
-    id: str,
-    data: PiedraEstadoUpdate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    require_workshop_role(current_user)
-
-    piedra = db.query(Piedra).filter(Piedra.id == id).first()
-    if not piedra:
-        raise HTTPException(status_code=404, detail="Piedra no encontrada")
-
+def apply_piedra_estado_transition(
+    db: Session,
+    piedra: Piedra,
+    data: Any,
+    current_user,
+    auto_commit: bool = True,
+) -> HistorialEstadoPiedra:
+    id = piedra.id
     verify_stone_qr_if_restricted(piedra, data.qr_token, current_user)
 
     # RN-03: Mantener verificación de estado Entregado (403) antes de otras validaciones
@@ -330,6 +372,7 @@ def update_piedra_estado(
     )
 
     if data.peso_ct is not None or data.peso_post_tratamiento_ct is not None:
+        ingreso_hist = None
         if data.estado != EstadoPiedra.Ingreso:
             ingreso_hist = (
                 db.query(HistorialEstadoPiedra)
@@ -382,9 +425,9 @@ def update_piedra_estado(
             )
 
         if data.peso_ct is not None:
-            _validate_lote_weight_limit(db, lote, id, data.peso_ct)
+            _validate_lote_weight_limit(db, lote, id, data.peso_ct, req_trat=req_trat)
 
-    # RN-04: Resuelve desde Proceso si llega proceso_id, o hereda "plan_corte" de Ingreso en Desbaste
+    # RN-04: Resuelve desde Proceso si llega proceso_id, o hereda "plan_corte" de la etapa previa
     plan_corte = _resolve_plan_corte_para_estado(
         db, id, data.estado, data.plan_corte, data.proceso_id
     )
@@ -415,8 +458,28 @@ def update_piedra_estado(
     )
 
     db.add(nuevo_historial)
-    db.commit()
-    db.refresh(nuevo_historial)
+    if auto_commit:
+        db.commit()
+        db.refresh(nuevo_historial)
+    else:
+        db.flush()
+    return nuevo_historial
+
+
+@router.post("/{id}/estado", response_model=HistorialEstadoResponse)
+def update_piedra_estado(
+    id: str,
+    data: PiedraEstadoUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    require_workshop_role(current_user)
+
+    piedra = db.query(Piedra).filter(Piedra.id == id).first()
+    if not piedra:
+        raise HTTPException(status_code=404, detail="Piedra no encontrada")
+
+    nuevo_historial = apply_piedra_estado_transition(db, piedra, data, current_user, auto_commit=True)
 
     return filter_fields_for_role(
         "HistorialEstadoPiedra",
@@ -674,16 +737,11 @@ def get_piedra_dossier(
         raise HTTPException(status_code=404, detail="Piedra no encontrada")
 
     lote = piedra.lote
-    if not lote or lote.calidad != CalidadLote.Fina:
+    is_trazable = bool(lote and (lote.calidad == CalidadLote.Fina or lote.trazabilidad_por_pieza))
+    if not lote or not is_trazable:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El Dossier de Trazabilidad aplica únicamente para piedras finas.",
-        )
-
-    if piedra.estado_actual not in (EstadoPiedra.Tallado, EstadoPiedra.Entregado):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El Dossier solo se genera cuando la piedra fina ha alcanzado el estado Tallado o Entregado.",
+            detail="El Dossier de Trazabilidad aplica únicamente para lotes con trazabilidad por pieza.",
         )
 
     historial = (
@@ -693,12 +751,22 @@ def get_piedra_dossier(
         .all()
     )
 
+    has_tallado_or_entregado = piedra.estado_actual in (EstadoPiedra.Tallado, EstadoPiedra.Entregado) or any(
+        h.estado_registrado in (EstadoPiedra.Tallado, EstadoPiedra.Entregado) for h in historial
+    )
+    if not has_tallado_or_entregado:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El Dossier solo se genera cuando la piedra ha alcanzado el estado Tallado o Entregado.",
+        )
+
     # Latest record per phase
     by_estado: dict[EstadoPiedra, HistorialEstadoPiedra] = {}
     for item in historial:
         by_estado[item.estado_registrado] = item
 
     ing = by_estado.get(EstadoPiedra.Ingreso)
+    trat = by_estado.get(EstadoPiedra.Tratamiento)
     desb = by_estado.get(EstadoPiedra.Desbaste)
     tall = by_estado.get(EstadoPiedra.Tallado)
     ent = by_estado.get(EstadoPiedra.Entregado)
@@ -720,15 +788,16 @@ def get_piedra_dossier(
     )
 
     peso_ingreso = ing.peso_ct if ing else None
+    peso_tratamiento = trat.peso_ct if trat else None
     peso_desbaste = desb.peso_ct if desb else None
     peso_tallado = tall.peso_ct if tall else None
     peso_entregado = ent.peso_ct if ent else None
 
-    # Base para rendimiento de talla: Desbaste (o Ingreso si no hubo peso en Desbaste)
-    base_talla = peso_desbaste if peso_desbaste is not None else peso_ingreso
+    # Base para rendimiento de talla: Desbaste (o Tratamiento / Ingreso si no hubo peso en Desbaste)
+    base_talla = peso_desbaste if peso_desbaste is not None else (peso_tratamiento if peso_tratamiento is not None else peso_ingreso)
 
-    latest_dim_source = ent or tall or desb or ing
-    tallador_rec = tall or desb
+    latest_dim_source = ent or tall or desb or trat or ing
+    tallador_rec = tall or desb or trat
     tallador_nombre = (
         tallador_rec.tallador.nombre
         if tallador_rec and tallador_rec.tallador
@@ -780,22 +849,28 @@ def get_piedra_dossier(
                 all_trat_fotos.extend(rec.fotos_tratamiento_urls)
         fotos_tratamiento_urls = _dedupe_str_list(all_trat_fotos)
 
+    latest_plan_rec = None
+    for h in reversed(historial):
+        if h.plan_corte:
+            latest_plan_rec = h
+            break
+
     return PiedraDossierResponse(
         piedra_id=piedra.id,
         lote_id=lote.id,
         orden_trabajo_id=lote.orden_trabajo_id,
         tipo_piedra=lote.tipo_piedra,
         calidad=lote.calidad.value,
+        trazabilidad_por_pieza=bool(lote.trazabilidad_por_pieza or lote.calidad == CalidadLote.Fina),
         estado_actual=piedra.estado_actual.value,
         es_recorte=bool(piedra.piedra_padre_id),
         piedra_padre_id=piedra.piedra_padre_id,
         cliente_nombre=lote.cliente.nombre if lote.cliente else None,
         tallador_nombre=tallador_nombre,
-        plan_corte=(tall.plan_corte if tall and tall.plan_corte else None)
-        or (desb.plan_corte if desb and desb.plan_corte else None)
-        or (ing.plan_corte if ing else None),
+        plan_corte=latest_plan_rec.plan_corte if latest_plan_rec else None,
         cristal_original_ct=cristal_original_ct,
         peso_ingreso_ct=peso_ingreso,
+        peso_tratamiento_ct=peso_tratamiento,
         peso_desbaste_ct=peso_desbaste,
         peso_tallado_ct=peso_tallado,
         peso_entregado_ct=peso_entregado,
@@ -810,12 +885,14 @@ def get_piedra_dossier(
         ),
         notas={
             "Ingreso": ing.notas if ing else None,
+            "Tratamiento": trat.notas if trat else None,
             "Desbaste": desb.notas if desb else None,
             "Tallado": tall.notas if tall else None,
             "Entregado": ent.notas if ent else None,
         },
         fechas={
             "Ingreso": ing.fecha_actualizacion if ing else None,
+            "Tratamiento": trat.fecha_actualizacion if trat else None,
             "Desbaste": desb.fecha_actualizacion if desb else None,
             "Tallado": tall.fecha_actualizacion if tall else None,
             "Entregado": ent.fecha_actualizacion if ent else None,
@@ -823,11 +900,13 @@ def get_piedra_dossier(
         fotos=DossierFotosResponse(
             lote_foto_url=lote.foto_url,
             ingreso_foto_url=ingreso_foto or lote.foto_url,
+            tratamiento_foto_url=trat.foto_url if trat else None,
             desbaste_foto_url=desb.foto_url if desb else None,
             tallado_foto_url=tall.foto_url if tall else None,
             entregado_foto_url=ent.foto_url if ent else None,
             recorte_foto_url=recorte_reg.foto_url if recorte_reg else None,
             ingreso_fotos_urls=ingreso_fotos,
+            tratamiento_fotos_urls=_extract_stage_fotos(trat),
             desbaste_fotos_urls=_extract_stage_fotos(desb),
             tallado_fotos_urls=_extract_stage_fotos(tall),
             entregado_fotos_urls=_extract_stage_fotos(ent),

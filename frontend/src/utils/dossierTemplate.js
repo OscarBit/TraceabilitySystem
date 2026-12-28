@@ -41,7 +41,11 @@ export function buildInitialPhotos(dossier) {
   const ingresoList = listFor(fotos.ingreso_fotos_urls);
   const desbasteList = listFor(fotos.desbaste_fotos_urls);
   const talladoList = listFor(fotos.tallado_fotos_urls);
-  const tratamientoList = listFor(dossier?.fotos_tratamiento_urls || fotos.tratamiento_fotos_urls);
+  const tratamientoList = listFor([
+    ...(dossier?.fotos_tratamiento_urls || []),
+    ...(fotos.tratamiento_fotos_urls || []),
+    fotos.tratamiento_foto_url,
+  ]);
   const entregadoList = listFor(fotos.entregado_fotos_urls);
 
   const ingreso = resolveMediaUrl(fotos.ingreso_foto_url || '') || ingresoList[0] || resolveMediaUrl(fotos.lote_foto_url || '') || '';
@@ -74,16 +78,17 @@ export function buildInitialPhotos(dossier) {
   };
 }
 
-export function buildStandaloneDossierHtml(piedraId, pagesContainerElement) {
+export function buildStandaloneDossierHtml(piedraId, pagesContainerElement, companyName = 'DABOGems') {
   const pagesHtml = pagesContainerElement ? pagesContainerElement.innerHTML : '';
   const safeTitle = String(piedraId || '0001').replace(/[<>&"]/g, '');
+  const safeCompany = String(companyName || 'DABOGems').replace(/[<>&"]/g, '');
 
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Esmeraldas MZ | Dossier de Trazabilidad ${safeTitle}</title>
+  <title>${safeCompany} | Dossier de Trazabilidad ${safeTitle}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

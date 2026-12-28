@@ -11,6 +11,7 @@ from app.models import (
     Proceso,
     RegistroRecorteLote,
     RolPersona,
+    Tratamiento,
     Ubicacion,
 )
 from app.schemas.base import (
@@ -27,6 +28,7 @@ from app.schemas.base import (
     PiedraQRResponse,
     ProcesoResponse,
     RegistroRecorteLoteResponse,
+    TratamientoResponse,
     UbicacionResponse,
 )
 from app.database import Base
@@ -77,6 +79,7 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "EntregaLote": EntregaLote,
         "NotaLote": NotaLote,
         "RegistroRecorteLote": RegistroRecorteLote,
+        "Tratamiento": Tratamiento,
     }
     assert set(discovered_models.keys()) == set(models_map.keys()), (
         f"Modelos ORM no registrados en el Drift Check: {set(discovered_models.keys()) ^ set(models_map.keys())}"
@@ -92,6 +95,7 @@ def test_yaml_drift_check_covers_all_models_and_schemas():
         "EntregaLote": [EntregaLoteResponse],
         "NotaLote": [NotaLoteResponse],
         "RegistroRecorteLote": [RegistroRecorteLoteResponse],
+        "Tratamiento": [TratamientoResponse],
     }
     errors = validate_yaml_coverage(models_map, schemas_map)
     assert errors == [], f"Drift detectado en entity_field_access.yaml: {errors}"

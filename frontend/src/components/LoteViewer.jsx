@@ -6,6 +6,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
 import FormatoLoteFinaPrint from './FormatoLoteFinaPrint';
+import BatchPiedrasGrid from './BatchPiedrasGrid';
 import { useToastStore } from '../store/useToastStore';
 
 const ESTADO_BADGE = {
@@ -352,7 +353,7 @@ export default function LoteViewer() {
       return;
     }
 
-    const isFinaLote = lote?.calidad === 'Fina';
+    const isFinaLote = Boolean(lote?.trazabilidad_por_pieza) || lote?.calidad === 'Fina';
     const esEstimado = lote?.modo_conteo === 'Estimado';
     const totalEsperado = isFinaLote
       ? ((lote?.piedras && lote.piedras.length > 0) ? lote.piedras.length : (lote?.cantidad_piedras || 0))
@@ -397,7 +398,7 @@ export default function LoteViewer() {
         if (entregaAprovCantidad !== '') payload.cantidad_recortes = parseInt(entregaAprovCantidad, 10);
         if (entregaAprovPesoCt !== '') payload.peso_recortes_ct = parseFloat(entregaAprovPesoCt);
       }
-      if (lote.calidad === 'Fina' && selectedPiedraIds.length > 0) {
+      if ((lote.trazabilidad_por_pieza || lote.calidad === 'Fina') && selectedPiedraIds.length > 0) {
         payload.piedra_ids = selectedPiedraIds;
       }
 
@@ -490,7 +491,7 @@ export default function LoteViewer() {
   }
 
   const estadoActual = lote?.estado_granel || 'Recibido';
-  const isFina = lote?.calidad === 'Fina';
+  const isFina = Boolean(lote?.trazabilidad_por_pieza) || lote?.calidad === 'Fina';
   const esEstimado = lote?.modo_conteo === 'Estimado';
   const esAprovechamiento = Boolean(lote?.aprovechamiento_recortes || entregaAprovechamiento);
   const esEditable = lote && lote.is_active !== 0 && estadoActual !== 'Entregado';
@@ -753,8 +754,8 @@ export default function LoteViewer() {
               </div>
             )}
 
-            {/* Piedras (Fina) o Banner Comercial */}
-            {lote.calidad && lote.calidad !== 'Fina' ? (
+            {/* Piedras (Fina o Comercial trazable) vs Banner Comercial a Granel */}
+            {!isFina ? (
               <div className="p-5 bg-blue-900/20 border border-blue-500/40 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-blue-300 flex flex-wrap items-center gap-2">
@@ -781,6 +782,13 @@ export default function LoteViewer() {
               </div>
             ) : (
               <div className="space-y-3">
+                {canWorkshop && esEditable && (lote.piedras || []).length > 0 && (
+                  <BatchPiedrasGrid
+                    loteId={loteId}
+                    piedras={lote.piedras || []}
+                    onSuccess={fetchLote}
+                  />
+                )}
                 {canManageDesk && (lote.piedras || []).length > 0 && (
                   <div className="flex justify-end">
                     <button
@@ -1059,9 +1067,9 @@ export default function LoteViewer() {
                     </div>
                   </div>
 
-                  {lote.calidad === 'Fina' && (lote.piedras || []).some((p) => p.estado_actual !== 'Entregado') && (
+                  {isFina && (lote.piedras || []).some((p) => p.estado_actual !== 'Entregado') && (
                     <div>
-                      <p className="text-xs font-semibold text-gray-300 mb-2">Seleccionar Piedras a Entregar (Opcional · Fina)</p>
+                      <p className="text-xs font-semibold text-gray-300 mb-2">Seleccionar Piedras a Entregar (Opcional)</p>
                       <div className="flex flex-wrap gap-2">
                         {lote.piedras
                           .filter((p) => p.estado_actual !== 'Entregado')

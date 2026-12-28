@@ -37,6 +37,7 @@ export default function Recepcion() {
   const [pesoTotal, setPesoTotal] = useState('');
   const [tipoPiedra, setTipoPiedra] = useState('Esmeralda');
   const [calidad, setCalidad] = useState('Fina');
+  const [trazabilidadPorPieza, setTrazabilidadPorPieza] = useState(false);
   const [modoConteo, setModoConteo] = useState('Especifico');
   const [pesoPiedraMuestra, setPesoPiedraMuestra] = useState('');
   const [loteGenerado, setLoteGenerado] = useState(null);
@@ -122,7 +123,8 @@ export default function Recepcion() {
     }
   };
 
-  const esGranelEstimado = calidad !== 'Fina' && modoConteo === 'Estimado';
+  const esTrazablePorPieza = calidad === 'Fina' || trazabilidadPorPieza;
+  const esGranelEstimado = !esTrazablePorPieza && modoConteo === 'Estimado';
   const pesoTotalNum = parseFloat(pesoTotal);
   const pesoMuestraNum = parseFloat(pesoPiedraMuestra);
   const cantidadEstimada =
@@ -167,6 +169,7 @@ export default function Recepcion() {
         peso_total_ct: parseFloat(pesoTotal),
         tipo_piedra: tipoPiedra.trim() || 'Esmeralda',
         calidad,
+        trazabilidad_por_pieza: esTrazablePorPieza,
         modo_conteo: esGranelEstimado ? 'Estimado' : 'Especifico',
       };
       if (esGranelEstimado) {
@@ -248,7 +251,7 @@ export default function Recepcion() {
               Orden de Trabajo: {loteGenerado.orden_trabajo_id} · {loteGenerado.tipo_piedra} ({loteGenerado.calidad?.replace('_', ' ')})
             </p>
             <p className="text-gray-400 print:text-gray-600 text-sm mt-1">
-              {loteGenerado.calidad === 'Fina'
+              {loteGenerado.calidad === 'Fina' || loteGenerado.trazabilidad_por_pieza
                 ? 'Este QR identifica el lote completo. Cada piedra tiene su QR individual.'
                 : loteGenerado.modo_conteo === 'Estimado'
                   ? `Lote a granel por conteo estimado (~${loteGenerado.cantidad_piedras} piedras · muestra ${loteGenerado.peso_piedra_muestra_ct} ct): trazabilidad agrupada por código de lote.`
@@ -382,22 +385,57 @@ export default function Recepcion() {
                   const nextCalidad = e.target.value;
                   setCalidad(nextCalidad);
                   if (nextCalidad === 'Fina') {
+                    setTrazabilidadPorPieza(true);
                     setModoConteo('Especifico');
                     setPesoPiedraMuestra('');
+                  } else {
+                    setTrazabilidadPorPieza(false);
                   }
                 }}
                 className="w-full mt-1 p-2.5 bg-input border border-border rounded-lg text-foreground outline-none focus:border-blue-500"
               >
                 <option value="Fina">Fina (Alto valor · Trazabilidad por piedra)</option>
-                <option value="Comercial_A">Comercial A (Granel · Solo QR de lote)</option>
-                <option value="Comercial_B">Comercial B (Granel · Solo QR de lote)</option>
-                <option value="Comercial_C">Comercial C (Granel · Solo QR de lote)</option>
+                <option value="Comercial_A">Comercial A (Granel o por pieza)</option>
+                <option value="Comercial_B">Comercial B (Granel o por pieza)</option>
+                <option value="Comercial_C">Comercial C (Granel o por pieza)</option>
               </select>
             </div>
           </div>
 
           {calidad !== 'Fina' && (
-            <div className="p-4 rounded-xl bg-blue-950/30 border border-blue-500/30 space-y-2">
+            <div className="p-4 rounded-xl bg-blue-950/30 border border-blue-500/30 space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-blue-300 uppercase tracking-wider block mb-2">
+                  Tipo de Trazabilidad del Lote
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer text-sm ${!trazabilidadPorPieza ? 'border-blue-500 bg-blue-900/30 text-white' : 'border-gray-700 bg-gray-900/40 text-gray-300'}`}>
+                    <input
+                      type="radio"
+                      name="trazabilidadTipo"
+                      checked={!trazabilidadPorPieza}
+                      onChange={() => setTrazabilidadPorPieza(false)}
+                    />
+                    <span>A granel (solo QR de lote)</span>
+                  </label>
+                  <label className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer text-sm ${trazabilidadPorPieza ? 'border-emerald-500 bg-emerald-900/30 text-white' : 'border-gray-700 bg-gray-900/40 text-gray-300'}`}>
+                    <input
+                      type="radio"
+                      name="trazabilidadTipo"
+                      checked={trazabilidadPorPieza}
+                      onChange={() => {
+                        setTrazabilidadPorPieza(true);
+                        setModoConteo('Especifico');
+                        setPesoPiedraMuestra('');
+                      }}
+                    />
+                    <span>Por pieza (QR individual por piedra)</span>
+                  </label>
+                </div>
+              </div>
+
+              {!trazabilidadPorPieza && (
+              <>
               <label className="text-xs font-semibold text-blue-300 uppercase tracking-wider block">
                 Modo de Conteo del Lote a Granel
               </label>
@@ -423,6 +461,8 @@ export default function Recepcion() {
                   <span>Número estimado (por piedra promedio)</span>
                 </label>
               </div>
+              </>
+              )}
             </div>
           )}
 

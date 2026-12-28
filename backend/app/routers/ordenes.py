@@ -113,6 +113,7 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
                 "id": l.id,
                 "tipo_piedra": l.tipo_piedra,
                 "calidad": l.calidad,
+                "trazabilidad_por_pieza": bool(l.trazabilidad_por_pieza or l.calidad == CalidadLote.Fina),
                 "modo_conteo": l.modo_conteo or ModoConteoLote.Especifico,
                 "peso_piedra_muestra_ct": l.peso_piedra_muestra_ct,
                 "cantidad_piedras": l.cantidad_piedras,
@@ -152,6 +153,7 @@ def _serialize_orden(ot: OrdenTrabajo, db: Session) -> dict:
         "quilates_sin_especificar": ot.quilates_sin_especificar,
         "piedras_sin_tratamiento": ot.piedras_sin_tratamiento,
         "quilates_sin_tratamiento": ot.quilates_sin_tratamiento,
+        "desglose_figuras": ot.desglose_figuras,
         "valor_por_quilate": ot.valor_por_quilate,
         "total_facturar": ot.total_facturar,
         "fecha_recepcion": ot.fecha_recepcion,
@@ -300,27 +302,39 @@ def cerrar_orden(
             detail=f"Todos los lotes activos deben estar en estado 'Entregado' antes de cerrar la OT. Pendientes: {', '.join(no_entregados)}",
         )
 
+    from app.routers.piedras import lote_has_tratamiento
+
     derived_quilates = round(sum(l.quilates_entregados or 0.0 for l in activos), 4) if activos else (data.quilates_entregados or 0.0)
     derived_piedras = sum(l.piedras_entregadas or 0 for l in activos) if activos else (data.piedras_entregadas or 0)
 
-    if round(derived_quilates, 4) > round(ot.quilates_recibidos, 4):
+    max_ot_quilates = round(
+        sum(
+            round(l.peso_total_ct * 1.10, 4) if lote_has_tratamiento(db, l) else round(l.peso_total_ct, 4)
+            for l in activos
+        ),
+        4,
+    ) if activos else round(ot.quilates_recibidos, 4)
+
+    if round(derived_quilates, 4) > max_ot_quilates:
         raise HTTPException(
             status_code=400,
-            detail=f"Los quilates entregados ({derived_quilates} ct) no pueden superar los recibidos ({ot.quilates_recibidos} ct)",
+            detail=f"Los quilates entregados ({derived_quilates} ct) no pueden superar el máximo permitido ({max_ot_quilates} ct)",
         )
 
     for l in activos:
-        if round(l.quilates_entregados or 0.0, 4) > round(l.peso_total_ct, 4):
+        max_lote_q = round(l.peso_total_ct * 1.10, 4) if lote_has_tratamiento(db, l) else round(l.peso_total_ct, 4)
+        if round(l.quilates_entregados or 0.0, 4) > max_lote_q:
             raise HTTPException(
                 status_code=400,
-                detail=f"Los quilates entregados del lote {l.id} ({l.quilates_entregados} ct) superan su peso recibido ({l.peso_total_ct} ct)",
+                detail=f"Los quilates entregados del lote {l.id} ({l.quilates_entregados} ct) superan su máximo permitido ({max_lote_q} ct)",
             )
-        if l.calidad == CalidadLote.Fina:
-            max_fina = len(l.piedras) if l.piedras else (l.cantidad_piedras or 0)
-            if (l.piedras_entregadas or 0) > max_fina:
+        is_trazable = bool(l.trazabilidad_por_pieza) or l.calidad == CalidadLote.Fina
+        if is_trazable:
+            max_trazable = len(l.piedras) if l.piedras else (l.cantidad_piedras or 0)
+            if (l.piedras_entregadas or 0) > max_trazable:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Las piedras entregadas del lote Fina {l.id} ({l.piedras_entregadas}) superan las registradas ({max_fina})",
+                    detail=f"Las piedras entregadas del lote {l.id} ({l.piedras_entregadas}) superan las registradas ({max_trazable})",
                 )
         else:
             permite_extra = (l.modo_conteo or ModoConteoLote.Especifico) == ModoConteoLote.Estimado or bool(l.aprovechamiento_recortes)
@@ -401,6 +415,11 @@ def cerrar_orden(
     ot.quilates_sin_especificar = data.quilates_sin_especificar
     ot.piedras_sin_tratamiento = data.piedras_sin_tratamiento
     ot.quilates_sin_tratamiento = data.quilates_sin_tratamiento
+    ot.desglose_figuras = (
+        [item.model_dump() for item in data.desglose_figuras]
+        if data.desglose_figuras is not None
+        else None
+    )
 
     ot.nota_proceso = data.nota_proceso
     ot.nota_figuras = data.nota_figuras

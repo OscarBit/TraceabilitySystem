@@ -145,7 +145,9 @@ export default function OrdenTrabajoViewer() {
     fecha_facturacion: '',
     nota_proceso: '',
     nota_figuras: '',
+    desglose_figuras: [],
   });
+  const [procesosFiguras, setProcesosFiguras] = useState([]);
 
   const loadOrden = async () => {
     setLoading(true);
@@ -172,7 +174,17 @@ export default function OrdenTrabajoViewer() {
           fecha_facturacion: data.fecha_facturacion ? data.fecha_facturacion.slice(0, 10) : '',
           nota_proceso: data.nota_proceso || '',
           nota_figuras: data.nota_figuras || '',
+          desglose_figuras: Array.isArray(data.desglose_figuras) ? data.desglose_figuras : [],
         });
+        try {
+          const rProc = await fetchAuth('/procesos/');
+          if (rProc.ok) {
+            const pData = await rProc.json();
+            setProcesosFiguras(Array.isArray(pData) ? pData : []);
+          }
+        } catch {
+          // ignore optional catalog load error
+        }
       } else {
         const err = await res.json();
         setErrorMsg(err.detail || 'Orden de trabajo no encontrada');
@@ -239,6 +251,13 @@ export default function OrdenTrabajoViewer() {
         quilates_sin_tratamiento: toFloatOrNull(form.quilates_sin_tratamiento),
         nota_proceso: form.nota_proceso.trim() || null,
         nota_figuras: form.nota_figuras.trim() || null,
+        desglose_figuras: form.desglose_figuras
+          .filter((item) => item.figura && item.figura.trim())
+          .map((item) => ({
+            figura: item.figura.trim(),
+            cantidad_piedras: parseInt(item.cantidad_piedras || '0', 10),
+            quilates: parseFloat(item.quilates || '0'),
+          })),
       };
       if (isAdmin) {
         payload.valor_por_quilate = toFloatOrNull(form.valor_por_quilate);
@@ -718,6 +737,33 @@ export default function OrdenTrabajoViewer() {
                 </table>
               </div>
 
+              {/* 4b. Desglose por Figuras (si existe) */}
+              {Array.isArray(ot.desglose_figuras) && ot.desglose_figuras.length > 0 && (
+                <div className="border border-gray-700 print:border-black rounded-lg overflow-hidden break-inside-avoid">
+                  <div className="bg-gray-800/70 print:bg-gray-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-b border-gray-700 print:border-black">
+                    Desglose por Figuras / Tipo de Talla
+                  </div>
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-gray-900/60 print:bg-gray-50 border-b border-gray-700 print:border-black">
+                      <tr>
+                        <th className="p-2">Figura</th>
+                        <th className="p-2 text-right">Piedras</th>
+                        <th className="p-2 text-right">Quilates (ct)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-800 print:divide-gray-300">
+                      {ot.desglose_figuras.map((item, idx) => (
+                        <tr key={`${item.figura}-${idx}`}>
+                          <td className="p-2">{item.figura}</td>
+                          <td className="p-2 text-right font-mono">{item.cantidad_piedras}</td>
+                          <td className="p-2 text-right font-mono">{item.quilates}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               {/* 5. Notas Contables y de Proceso */}
               {(ot.nota_proceso || ot.nota_figuras) && (
                 <div className="border border-gray-700 print:border-black rounded-lg p-3 space-y-2 text-xs break-inside-avoid">
@@ -845,6 +891,83 @@ export default function OrdenTrabajoViewer() {
                   </div>
                 )}
               </div>
+            </div>
+
+            <div className="border-t border-gray-800 pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-gray-300">Desglose por Figuras / Tipo de Talla (Flexible)</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleField('desglose_figuras', [
+                      ...form.desglose_figuras,
+                      { figura: '', cantidad_piedras: '', quilates: '' },
+                    ])
+                  }
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded cursor-pointer"
+                >
+                  + Agregar Figura
+                </button>
+              </div>
+              <datalist id="ot-figuras-list">
+                {procesosFiguras.map((p) => (
+                  <option key={p.id} value={p.nombre} />
+                ))}
+              </datalist>
+              {form.desglose_figuras.map((row, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center text-xs">
+                  <input
+                    type="text"
+                    list="ot-figuras-list"
+                    placeholder="Figura (ej. Esmeralda, Oval...)"
+                    value={row.figura}
+                    onChange={(e) => {
+                      const next = [...form.desglose_figuras];
+                      next[idx] = { ...next[idx], figura: e.target.value };
+                      handleField('desglose_figuras', next);
+                    }}
+                    className="col-span-5 p-2 bg-input border border-border rounded"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Piedras"
+                    value={row.cantidad_piedras}
+                    onChange={(e) => {
+                      const next = [...form.desglose_figuras];
+                      next[idx] = { ...next[idx], cantidad_piedras: e.target.value };
+                      handleField('desglose_figuras', next);
+                    }}
+                    className="col-span-3 p-2 bg-input border border-border rounded"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Quilates (ct)"
+                    value={row.quilates}
+                    onChange={(e) => {
+                      const next = [...form.desglose_figuras];
+                      next[idx] = { ...next[idx], quilates: e.target.value };
+                      handleField('desglose_figuras', next);
+                    }}
+                    className="col-span-3 p-2 bg-input border border-border rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleField(
+                        'desglose_figuras',
+                        form.desglose_figuras.filter((_, i) => i !== idx)
+                      )
+                    }
+                    className="col-span-1 p-2 text-red-400 hover:text-red-300 font-bold cursor-pointer"
+                    aria-label="Eliminar figura"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-gray-800 pt-4">

@@ -8,7 +8,7 @@ import PhotoCaptureInput from './PhotoCaptureInput';
 import { fetchAuth } from '../utils/api';
 import { useToastStore } from '../store/useToastStore';
 
-const ESTADOS = ['Ingreso', 'Desbaste', 'Tallado', 'Entregado'];
+const ESTADOS = ['Ingreso', 'Tratamiento', 'Desbaste', 'Tallado', 'Entregado'];
 const TRATAMIENTO_TIPOS = [
   'Aceite/Resina no endurecida',
   'Resina endurecida',
@@ -52,6 +52,8 @@ export default function StoneViewer() {
   const [isAdminEditing, setIsAdminEditing] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
   const [procesos, setProcesos] = useState([]);
+  const [tratamientosCatalogo, setTratamientosCatalogo] = useState([]);
+  const [newTratamientoNombre, setNewTratamientoNombre] = useState('');
   const [ubicaciones, setUbicaciones] = useState([]);
   const [showNewProcesoModal, setShowNewProcesoModal] = useState(false);
   const [newProceso, setNewProceso] = useState({ nombre: '', descripcion: '' });
@@ -109,9 +111,16 @@ export default function StoneViewer() {
 
   const fetchProcesos = async () => {
     try {
-      const res = await fetchAuth('/procesos/');
-      if (res.ok) {
-        setProcesos(await res.json());
+      const [resProc, resTrat] = await Promise.all([
+        fetchAuth('/procesos/'),
+        fetchAuth('/tratamientos/'),
+      ]);
+      if (resProc.ok) {
+        setProcesos(await resProc.json());
+      }
+      if (resTrat.ok) {
+        const tData = await resTrat.json();
+        setTratamientosCatalogo(Array.isArray(tData) ? tData : []);
       }
     } catch (e) {
       console.error(e);
@@ -225,7 +234,9 @@ export default function StoneViewer() {
         foto_url: '',
         fotos_urls: [],
         notas: '',
-        requiere_tratamiento: Boolean(previousStateRecord.requiere_tratamiento),
+        requiere_tratamiento: estadoName === 'Tratamiento'
+          ? true
+          : (previousStateRecord ? Boolean(previousStateRecord.requiere_tratamiento) : false),
         tipos_tratamiento: normalizeUrlList(previousStateRecord.tipos_tratamiento),
         peso_post_tratamiento_ct: previousStateRecord.peso_post_tratamiento_ct ?? '',
         notas_tratamiento: previousStateRecord.notas_tratamiento || '',
@@ -235,17 +246,14 @@ export default function StoneViewer() {
   };
 
   const handleTabClick = (estado) => {
-    const currentActualStateIndex = estadosHistorial.length > 0 
-      ? ESTADOS.indexOf(estadosHistorial[estadosHistorial.length - 1].estado_registrado)
-      : 0;
-    
-    const targetIndex = ESTADOS.indexOf(estado);
-    
-    // Allow clicking past states, current state, or the exactly next valid state
-    if (targetIndex <= currentActualStateIndex + 1) {
-      setActiveTab(estado);
-      loadFormDataForState(estado);
+    const currentActualState = estadosHistorial.length > 0
+      ? estadosHistorial[estadosHistorial.length - 1].estado_registrado
+      : (detalle?.estado_actual || 'Ingreso');
+    if (currentActualState === 'Entregado' && estado !== 'Entregado' && !estadosHistorial.some((h) => h.estado_registrado === estado)) {
+      return;
     }
+    setActiveTab(estado);
+    loadFormDataForState(estado);
   };
 
   const handleChange = (e) => {
@@ -501,7 +509,11 @@ export default function StoneViewer() {
   const estadoActualPiedra = detalle?.estado_actual || (estadosHistorial.length > 0 ? estadosHistorial[estadosHistorial.length - 1].estado_registrado : 'Ingreso');
   const effectiveReadOnly = isReadOnly && !isAdminEditing;
   const currentFotos = extractFotosUrls(formData);
-  const isPastState = ESTADOS.indexOf(activeTab) < ESTADOS.indexOf(estadoActualPiedra);
+  const hasTalladoOrEntregado =
+    estadoActualPiedra === 'Tallado' ||
+    estadoActualPiedra === 'Entregado' ||
+    estadosHistorial.some((h) => h.estado_registrado === 'Tallado' || h.estado_registrado === 'Entregado');
+  const isPastState = activeTab !== estadoActualPiedra && estadosHistorial.some((h) => h.estado_registrado === activeTab) && activeTab === 'Ingreso' && estadoActualPiedra !== 'Ingreso';
   const hasRecordForActiveTab = estadosHistorial.some((h) => h.estado_registrado === activeTab);
   const canAdminEditStone = Boolean(
     isAdmin &&
@@ -553,7 +565,7 @@ export default function StoneViewer() {
               Ver Lote ({detalle.lote_id})
             </button>
           )}
-          {isAdmin && (estadoActualPiedra === 'Tallado' || estadoActualPiedra === 'Entregado') && (
+          {isAdmin && hasTalladoOrEntregado && (
             <button
               type="button"
               onClick={() => navigate(`/trazabilidad/${piedraId}/dossier`)}
@@ -643,8 +655,8 @@ export default function StoneViewer() {
       <div className="flex w-full border-b border-border mb-4">
         {ESTADOS.map((estado, idx) => {
           const isActive = activeTab === estado;
-          const isAvailable = idx <= (estadosHistorial.length > 0 ? ESTADOS.indexOf(estadosHistorial[estadosHistorial.length - 1].estado_registrado) + 1 : 0);
           const isCompleted = estadosHistorial.some(h => h.estado_registrado === estado);
+          const isAvailable = estadoActualPiedra !== 'Entregado' || isCompleted || estado === 'Entregado';
 
           return (
             <button
@@ -847,7 +859,7 @@ export default function StoneViewer() {
                 <div>
                   <span className="text-xs font-semibold text-gray-300 block mb-2">Tipos de tratamiento (selección múltiple)</span>
                   <div className="flex flex-wrap gap-3">
-                    {TRATAMIENTO_TIPOS.map((tipo) => {
+                    {Array.from(new Set([...TRATAMIENTO_TIPOS, ...tratamientosCatalogo.map((t) => t.nombre)])).map((tipo) => {
                       const checked = normalizeUrlList(formData.tipos_tratamiento).includes(tipo);
                       return (
                         <label
@@ -866,6 +878,44 @@ export default function StoneViewer() {
                       );
                     })}
                   </div>
+                  {!effectiveReadOnly && (
+                    <div className="flex gap-2 mt-2">
+                      <input
+                        type="text"
+                        value={newTratamientoNombre}
+                        onChange={(e) => setNewTratamientoNombre(e.target.value)}
+                        placeholder="Nuevo tipo de tratamiento..."
+                        className="flex-1 bg-input border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nombre = newTratamientoNombre.trim();
+                          if (!nombre) return;
+                          try {
+                            const res = await fetchAuth('/tratamientos/', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ nombre }),
+                            });
+                            if (res.ok) {
+                              const created = await res.json();
+                              setTratamientosCatalogo((prev) =>
+                                prev.some((t) => t.nombre === created.nombre) ? prev : [...prev, created]
+                              );
+                              handleToggleTratamientoTipo(created.nombre);
+                              setNewTratamientoNombre('');
+                            }
+                          } catch (err) {
+                            console.error(err);
+                          }
+                        }}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        + Crear / Usar
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

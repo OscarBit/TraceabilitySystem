@@ -134,6 +134,30 @@ entities:
         Cliente: r
         Portador: none
 
+  Tratamiento:
+    model: app.models.Tratamiento
+    schemas:
+      - app.schemas.base.TratamientoResponse
+    fields:
+      id:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: none
+      nombre:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+      descripcion:
+        Administrador: rw
+        Operador: rw
+        Tallador: rw
+        Cliente: r
+        Portador: none
+
   Lote:
     model: app.models.Lote
     schemas:
@@ -184,6 +208,12 @@ entities:
         Cliente: r
         Portador: r
       calidad:
+        Administrador: rw
+        Operador: r
+        Tallador: r
+        Cliente: r
+        Portador: r
+      trazabilidad_por_pieza:
         Administrador: rw
         Operador: r
         Tallador: r
@@ -499,6 +529,12 @@ entities:
         Administrador: rw
         Operador: rw
         Tallador: r
+        Cliente: r
+        Portador: none
+      desglose_figuras:
+        Administrador: rw
+        Operador: rw
+        Tallador: none
         Cliente: r
         Portador: none
       valor_por_quilate:

@@ -323,7 +323,7 @@ describe('StoneViewer component', () => {
       </MemoryRouter>
     );
 
-    const desbasteTab = await screen.findByRole('button', { name: /2\s*Desbaste/i });
+    const desbasteTab = await screen.findByRole('button', { name: /3\s*Desbaste/i });
     fireEvent.click(desbasteTab);
 
     const procesoSelect = await screen.findByLabelText(/Forma de la Talla/i);
@@ -404,7 +404,7 @@ describe('StoneViewer component', () => {
       </MemoryRouter>
     );
 
-    const desbasteTab = await screen.findByRole('button', { name: /2\s*Desbaste/i });
+    const desbasteTab = await screen.findByRole('button', { name: /3\s*Desbaste/i });
     fireEvent.click(desbasteTab);
 
     // Advancing to a new stage starts with 0 inherited photos (no cross-stage duplication)
@@ -499,7 +499,7 @@ describe('StoneViewer component', () => {
       </MemoryRouter>
     );
 
-    const entregadoTab = await screen.findByRole('button', { name: /4\s*Entregado/i });
+    const entregadoTab = await screen.findByRole('button', { name: /5\s*Entregado/i });
     fireEvent.click(entregadoTab);
 
     // Before saving Entregado: capture controls are visible and stage starts without inherited photos
@@ -592,7 +592,7 @@ describe('StoneViewer component', () => {
     expect(await screen.findByText(/Tratamiento: Pre-tratamiento en desbaste/i)).toBeInTheDocument();
 
     // Advance to Tallado tab
-    fireEvent.click(screen.getByRole('button', { name: /3\s*Tallado/i }));
+    fireEvent.click(screen.getByRole('button', { name: /4\s*Tallado/i }));
 
     // Inherited requiere_tratamiento & Aceite/Resina no endurecida
     const reqCheckbox = await screen.findByLabelText(/¿Requiere tratamiento\?/i);

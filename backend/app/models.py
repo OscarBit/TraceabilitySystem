@@ -13,6 +13,7 @@ class RolPersona(enum.Enum):
 
 class EstadoPiedra(enum.Enum):
     Ingreso = "Ingreso"
+    Tratamiento = "Tratamiento"
     Desbaste = "Desbaste"
     Tallado = "Tallado"
     Entregado = "Entregado"
@@ -63,6 +64,7 @@ class Lote(Base):
     peso_total_ct = Column(Float, nullable=False)
     tipo_piedra = Column(String(100), default="Esmeralda", nullable=False)
     calidad = Column(Enum(CalidadLote), default=CalidadLote.Fina, nullable=False)
+    trazabilidad_por_pieza = Column(Boolean, default=False, nullable=False)
     modo_conteo = Column(Enum(ModoConteoLote), default=ModoConteoLote.Especifico, nullable=False)
     peso_piedra_muestra_ct = Column(Float, nullable=True)
     estado_granel = Column(String(30), default="Recibido", nullable=False)
@@ -161,6 +163,7 @@ class OrdenTrabajo(Base):
     quilates_sin_especificar = Column(Float, nullable=True)
     piedras_sin_tratamiento = Column(Integer, nullable=True)
     quilates_sin_tratamiento = Column(Float, nullable=True)
+    desglose_figuras = Column(JSON, nullable=True)
 
     # Valores contables (COP)
     valor_por_quilate = Column(Float, nullable=True)
@@ -234,6 +237,14 @@ class Proceso(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(255), nullable=False)
+    descripcion = Column(Text, nullable=True)
+
+
+class Tratamiento(Base):
+    __tablename__ = "tratamientos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nombre = Column(String(255), unique=True, nullable=False)
     descripcion = Column(Text, nullable=True)
 
 class HistorialEstadoPiedra(Base):
