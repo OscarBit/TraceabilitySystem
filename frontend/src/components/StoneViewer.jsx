@@ -7,6 +7,7 @@ import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
 import { fetchAuth } from '../utils/api';
 import { useToastStore } from '../store/useToastStore';
+import QrPrintGrid from './QrPrintGrid';
 
 const ESTADOS = ['Ingreso', 'Tratamiento', 'Desbaste', 'Tallado', 'Entregado'];
 const TRATAMIENTO_TIPOS = [
@@ -608,7 +609,7 @@ export default function StoneViewer() {
       )}
 
       {recortesGenerados.length > 0 && (
-        <div className="p-4 bg-emerald-950/30 border border-emerald-500/40 rounded-xl space-y-3" data-testid="recortes-qr-banner">
+        <div className="p-4 print:p-0 bg-emerald-950/30 print:bg-white border border-emerald-500/40 print:border-none rounded-xl space-y-3" data-testid="recortes-qr-banner">
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
             <h3 className="text-sm font-bold text-emerald-300">
               Recortes Generados ({recortesGenerados.length}) — Etiquetas QR
@@ -621,26 +622,27 @@ export default function StoneViewer() {
               Imprimir QRs de Recortes
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {recortesGenerados.map((rec) => {
+          <QrPrintGrid
+            dataTestId="recortes-qr-grid"
+            items={recortesGenerados.map((rec) => {
               const targetUrl = `${appBaseUrl}/trazabilidad/${rec.id}${rec.qr_token ? `?token=${rec.qr_token}` : ''}`;
-              return (
-                <div key={rec.id} className="border border-gray-700 print:border-black rounded-lg p-3 flex flex-col items-center gap-2 bg-gray-900/40 print:bg-white">
-                  <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{rec.id}</span>
-                  <div className="p-2 bg-white rounded">
-                    <QRCodeSVG value={targetUrl} size={96} />
-                  </div>
+              return {
+                id: rec.id,
+                qrValue: targetUrl,
+                pesoCt: rec.peso_ct,
+                badge: 'Recorte',
+                action: (
                   <button
                     type="button"
                     onClick={() => navigate(`/trazabilidad/${rec.id}${rec.qr_token ? `?token=${encodeURIComponent(rec.qr_token)}` : ''}`)}
-                    className="text-xs text-emerald-400 hover:underline font-semibold print:hidden cursor-pointer"
+                    className="text-[10px] text-emerald-400 hover:underline font-semibold cursor-pointer"
                   >
                     Abrir {rec.id}
                   </button>
-                </div>
-              );
+                ),
+              };
             })}
-          </div>
+          />
         </div>
       )}
 

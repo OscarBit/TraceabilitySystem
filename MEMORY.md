@@ -13,6 +13,9 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-020 — Formato Compacto de Impresión QR en Cuadrícula para Papel Adhesivo (Dec 2026)**:
+  - Added `QrPrintGrid.jsx` (`print:grid-cols-5`, `gap-0`, shared `border-dashed` cut lines, horizontal `56px` QR + code + optional `peso_ct`) and `@page { margin: 5mm; }` in `frontend/src/index.css` for Letter/A4 adhesive sticker sheets (LaserJet Pro MFP M428fdw).
+  - Integrated `QrPrintGrid` across `FormatoLoteFinaPrint.jsx` (adding **"Imprimir Solo QRs (Stickers)"**), `LoteViewer.jsx` (also fixing `piedrasQrList` modal placement outside `print:hidden`), `Recepcion.jsx`, `OrdenTrabajoViewer.jsx`, and `StoneViewer.jsx`.
 - **CR-2026-019 — Soporte Nativo de Fotografías `.HEIC` / `.HEIF` vía `pillow-heif` (Dec 2026)**:
   - Enabled native `.HEIC`/`.HEIF` decoding in `backend/app/main.py` (`POST /upload/image`) via `pillow-heif` (`register_heif_opener()`), accepting `application/octet-stream` or empty MIME when the filename ends in `.heic`/`.heif` while enforcing binary validation in Pillow, upright EXIF/`irot` orientation, RGB conversion, and WebP output (`/uploads/{uuid}.webp`).
   - Updated `imageUpload.js`, `PhotoCaptureInput.jsx`, and `DossierViewer.jsx` (`accept="image/*,.heic,.heif"`, direct server WebP conversion for manual `.HEIC` slots in Dossier), removed unused legacy upload handlers in `LoteViewer.jsx` and `StoneViewer.jsx`, and patched transitive frontend `parse5` advisory (`npm audit` = 0 vulnerabilities).

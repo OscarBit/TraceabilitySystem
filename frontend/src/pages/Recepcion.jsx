@@ -5,6 +5,7 @@ import DynamicActorSelect from '../components/DynamicActorSelect';
 import CurrencyInput from '../components/CurrencyInput';
 import RucomInput from '../components/RucomInput';
 import PhotoCaptureInput from '../components/PhotoCaptureInput';
+import QrPrintGrid from '../components/QrPrintGrid';
 import { formatCOP } from '../utils/currency';
 import { fetchAuth } from '../utils/api';
 import { useAuthStore } from '../store/useAuthStore';
@@ -227,8 +228,22 @@ export default function Recepcion() {
       ? import.meta.env.VITE_APP_URL
       : window.location.origin;
 
+    const qrItems = [
+      {
+        id: loteGenerado.id,
+        qrValue: `${appBaseUrl}/lotes/${loteGenerado.id}${loteGenerado.qr_token ? `?token=${loteGenerado.qr_token}` : ''}`,
+        pesoCt: loteGenerado.peso_total_ct,
+        badge: 'Lote Principal',
+      },
+      ...(loteGenerado.piedras_generadas || []).map((piedra) => ({
+        id: piedra.id,
+        qrValue: `${appBaseUrl}/trazabilidad/${piedra.id}${piedra.qr_token ? `?token=${piedra.qr_token}` : ''}`,
+        pesoCt: piedra.peso_ct,
+      })),
+    ];
+
     return (
-      <div className="w-full max-w-4xl bg-card rounded-2xl border border-border p-8 shadow-2xl">
+      <div className="w-full max-w-4xl bg-card print:bg-white rounded-2xl border border-border print:border-none p-8 print:p-0 shadow-2xl print:shadow-none">
         <div className="flex flex-wrap justify-between items-center gap-3 mb-6 print:hidden">
           <h2 className="text-2xl font-bold text-primary">Lote Agregado a {loteGenerado.orden_trabajo_id}</h2>
           <div className="flex flex-wrap gap-2">
@@ -244,39 +259,22 @@ export default function Recepcion() {
           </div>
         </div>
 
-        <div className="print-area">
-          <div className="mb-8 border-b border-gray-700 pb-4">
-            <h3 className="text-xl font-bold text-white print:text-black">Lote Principal: {loteGenerado.id}</h3>
-            <p className="text-sm text-emerald-400 print:text-black font-semibold">
+        <div className="print-area space-y-4 print:space-y-2">
+          <div className="border-b border-gray-700 pb-3 print:hidden">
+            <h3 className="text-xl font-bold text-white">Lote Principal: {loteGenerado.id}</h3>
+            <p className="text-sm text-emerald-400 font-semibold">
               Orden de Trabajo: {loteGenerado.orden_trabajo_id} · {loteGenerado.tipo_piedra} ({loteGenerado.calidad?.replace('_', ' ')})
             </p>
-            <p className="text-gray-400 print:text-gray-600 text-sm mt-1">
+            <p className="text-gray-400 text-sm mt-1">
               {loteGenerado.calidad === 'Fina' || loteGenerado.trazabilidad_por_pieza
-                ? 'Este QR identifica el lote completo. Cada piedra tiene su QR individual.'
+                ? 'El primer QR identifica el lote completo. Cada piedra tiene su QR individual en cuadrícula compacta para papel adhesivo.'
                 : loteGenerado.modo_conteo === 'Estimado'
                   ? `Lote a granel por conteo estimado (~${loteGenerado.cantidad_piedras} piedras · muestra ${loteGenerado.peso_piedra_muestra_ct} ct): trazabilidad agrupada por código de lote.`
                   : 'Lote a granel comercial: trazabilidad agrupada únicamente por código de lote.'}
             </p>
-            <div className="mt-4 p-4 bg-white inline-block rounded-lg">
-              <QRCodeSVG value={`${appBaseUrl}/lotes/${loteGenerado.id}${loteGenerado.qr_token ? `?token=${loteGenerado.qr_token}` : ''}`} size={128} />
-            </div>
           </div>
 
-          {loteGenerado.piedras_generadas?.length > 0 && (
-            <>
-              <h3 className="text-lg font-bold text-white print:text-black mb-4">Códigos Individuales ({loteGenerado.piedras_generadas.length} piedras)</h3>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-                {loteGenerado.piedras_generadas.map((piedra) => (
-                  <div key={piedra.id} className="border border-gray-700 print:border-gray-300 p-4 rounded-xl flex flex-col items-center gap-2">
-                    <p className="font-mono text-sm text-gray-300 print:text-black">{piedra.id}</p>
-                    <div className="p-2 bg-white rounded-lg">
-                      <QRCodeSVG value={`${appBaseUrl}/trazabilidad/${piedra.id}${piedra.qr_token ? `?token=${piedra.qr_token}` : ''}`} size={100} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
+          <QrPrintGrid dataTestId="recepcion-qr-grid" items={qrItems} />
         </div>
       </div>
     );

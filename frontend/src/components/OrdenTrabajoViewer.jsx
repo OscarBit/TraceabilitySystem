@@ -9,6 +9,7 @@ import CurrencyInput from './CurrencyInput';
 import RucomInput from './RucomInput';
 import { formatCOP } from '../utils/currency';
 import { useToastStore } from '../store/useToastStore';
+import QrPrintGrid from './QrPrintGrid';
 
 const toIntOrNull = (v) => (v === '' || v == null ? null : parseInt(v, 10));
 const toFloatOrNull = (v) => (v === '' || v == null ? null : parseFloat(v));
@@ -539,32 +540,27 @@ export default function OrdenTrabajoViewer() {
         return (
           <div
             data-testid="qr-lotes-section"
-            className={`border border-gray-700 print:border-black rounded-xl p-4 bg-gray-900/30 print:bg-white print:text-black space-y-3 ${printMode === 'qrs' ? '' : 'print:hidden'}`}
+            className={`border border-gray-700 print:border-none rounded-xl p-4 print:p-0 bg-gray-900/30 print:bg-white print:text-black space-y-3 print:space-y-1 ${printMode === 'qrs' ? '' : 'print:hidden'}`}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-gray-300 print:text-black">Códigos QR de Lotes ({activeLotes.length})</h3>
+            <div className="flex items-center justify-between print:hidden">
+              <h3 className="text-sm font-bold text-gray-300">Códigos QR de Lotes ({activeLotes.length})</h3>
               <button
                 type="button"
                 onClick={handlePrintQRs}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer print:hidden"
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer"
               >
                 Reimprimir QRs
               </button>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {activeLotes.map((l) => (
-                <div key={l.id} className="border border-gray-700 print:border-gray-400 rounded-lg p-3 flex flex-col items-center gap-2 bg-gray-800/40 print:bg-white">
-                  <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{l.id}</span>
-                  <div className="p-2 bg-white rounded">
-                    <QRCodeSVG
-                      value={`${appBaseUrl}/lotes/${l.id}${l.qr_token ? `?token=${l.qr_token}` : ''}`}
-                      size={90}
-                    />
-                  </div>
-                  <span className="text-[11px] text-gray-400 print:text-gray-700">{l.estado_granel || 'Recibido'} · {l.tipo_piedra}</span>
-                </div>
-              ))}
-            </div>
+            <QrPrintGrid
+              dataTestId="ot-lotes-qr-grid"
+              items={activeLotes.map((l) => ({
+                id: l.id,
+                qrValue: `${appBaseUrl}/lotes/${l.id}${l.qr_token ? `?token=${l.qr_token}` : ''}`,
+                pesoCt: l.peso_total_ct,
+                subtitle: `${l.estado_granel || 'Recibido'} · ${l.tipo_piedra}`,
+              }))}
+            />
           </div>
         );
       })()}

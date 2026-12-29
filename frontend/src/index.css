@@ -22,3 +22,9 @@ body {
   font-family: 'Inter', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+
+@media print {
+  @page {
+    margin: 5mm;
+  }
+}

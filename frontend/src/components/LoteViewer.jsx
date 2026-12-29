@@ -7,6 +7,7 @@ import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
 import FormatoLoteFinaPrint from './FormatoLoteFinaPrint';
 import BatchPiedrasGrid from './BatchPiedrasGrid';
+import QrPrintGrid from './QrPrintGrid';
 import { useToastStore } from '../store/useToastStore';
 
 const ESTADO_BADGE = {
@@ -610,6 +611,40 @@ export default function LoteViewer() {
           onSaveDates={handleSaveProgramacionDesbaste}
           onClose={() => setShowFormatoFina(false)}
         />
+      )}
+
+      {/* Modal Admin: QRs individuales de Piedras Fina (incluye recortes) */}
+      {piedrasQrList && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 overflow-y-auto print:static print:bg-white print:p-0"
+        >
+          <div className="bg-card print:bg-white border border-border print:border-none p-6 print:p-0 rounded-2xl shadow-2xl print:shadow-none max-w-4xl w-full space-y-4 print:space-y-2">
+            <div className="flex justify-between items-center print:hidden">
+              <h3 className="text-lg font-bold text-white">Códigos QR Individuales — {loteId}</h3>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => window.print()} className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded cursor-pointer">
+                  Imprimir QRs
+                </button>
+                <button type="button" onClick={() => setPiedrasQrList(null)} className="px-3 py-1.5 bg-gray-700 text-white text-xs font-bold rounded cursor-pointer">
+                  Cerrar
+                </button>
+              </div>
+            </div>
+            <QrPrintGrid
+              dataTestId="lote-piedras-qr-grid"
+              items={piedrasQrList.map((pq) => {
+                const matchedStone = (lote?.piedras || []).find((p) => p.id === pq.id);
+                return {
+                  id: pq.id,
+                  qrValue: `${appBaseUrl}/trazabilidad/${pq.id}?token=${pq.qr_token}`,
+                  pesoCt: pq.peso_ct ?? matchedStone?.peso_ct,
+                };
+              })}
+            />
+          </div>
+        </div>
       )}
 
       {/* Contenido Principal del Lote */}
@@ -1373,39 +1408,6 @@ export default function LoteViewer() {
                 </button>
               </div>
             </form>
-          </div>
-        )}
-
-        {/* Modal Admin: QRs individuales de Piedras Fina (incluye recortes) */}
-        {piedrasQrList && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 overflow-y-auto print:static print:bg-white"
-          >
-            <div className="bg-card print:bg-white border border-border print:border-none p-6 rounded-2xl shadow-2xl max-w-4xl w-full space-y-4">
-              <div className="flex justify-between items-center print:hidden">
-                <h3 className="text-lg font-bold text-white">Códigos QR Individuales — {loteId}</h3>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => window.print()} className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded cursor-pointer">
-                    Imprimir QRs
-                  </button>
-                  <button type="button" onClick={() => setPiedrasQrList(null)} className="px-3 py-1.5 bg-gray-700 text-white text-xs font-bold rounded cursor-pointer">
-                    Cerrar
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                {piedrasQrList.map((pq) => (
-                  <div key={pq.id} className="border border-gray-700 print:border-black p-3 rounded-lg flex flex-col items-center gap-2 bg-gray-900/40 print:bg-white">
-                    <span className="font-mono text-xs font-bold text-blue-300 print:text-black">{pq.id}</span>
-                    <div className="p-2 bg-white rounded">
-                      <QRCodeSVG value={`${appBaseUrl}/trazabilidad/${pq.id}?token=${pq.qr_token}`} size={90} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 

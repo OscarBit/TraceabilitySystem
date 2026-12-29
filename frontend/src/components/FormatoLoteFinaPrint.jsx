@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import QrPrintGrid from './QrPrintGrid';
 
 function toDateInputValue(isoString) {
   if (!isoString) return '';
@@ -40,6 +42,13 @@ export default function FormatoLoteFinaPrint({
   const [fechaAprobacion, setFechaAprobacion] = useState(toDateInputValue(lote?.fecha_aprobacion_talla));
   const [medioAprobacion, setMedioAprobacion] = useState(lote?.aprobacion_talla_medio || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [printOnlyQrs, setPrintOnlyQrs] = useState(false);
+
+  const handlePrintOnlyQrs = () => {
+    flushSync(() => setPrintOnlyQrs(true));
+    window.print();
+    setPrintOnlyQrs(false);
+  };
 
   useEffect(() => {
     setFechaProgramada(toDateInputValue(lote?.fecha_programada_desbaste));
@@ -98,6 +107,13 @@ export default function FormatoLoteFinaPrint({
               className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-lg cursor-pointer"
             >
               Imprimir Formato
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintOnlyQrs}
+              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold rounded-lg cursor-pointer"
+            >
+              Imprimir Solo QRs (Stickers)
             </button>
             <button
               type="button"
@@ -164,6 +180,7 @@ export default function FormatoLoteFinaPrint({
         )}
       </div>
 
+      <div className={printOnlyQrs ? 'print:hidden space-y-6' : 'space-y-6'}>
       {/* Encabezado Institucional */}
       <header className="flex flex-wrap justify-between items-start gap-4 border-b-2 border-emerald-900 pb-4">
         <div>
@@ -326,44 +343,37 @@ export default function FormatoLoteFinaPrint({
           </div>
         </div>
       </section>
+      </div>
 
       {/* Sección 4: Sección Final Separada con QRs de las Piedras */}
-      <section className="break-before-page pt-4 border-t-2 border-dashed border-slate-400 print:border-t-0 print:pt-0 space-y-4">
-        <div className="border-b-2 border-emerald-900 pb-2 flex flex-wrap justify-between items-end gap-2">
+      <section className={`${printOnlyQrs ? '' : 'break-before-page '}pt-4 border-t-2 border-dashed border-slate-400 print:border-t-0 print:pt-0 space-y-3`}>
+        <div className="border-b-2 border-emerald-900 pb-2 flex flex-wrap justify-between items-end gap-2 print:pb-1">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-800">
               Sección Final Separada · Empaque Individual
             </p>
-            <h3 className="text-base font-bold uppercase text-slate-950">
+            <h3 className="text-base font-bold uppercase text-slate-950 print:text-xs">
               Códigos QR Individuales de Piedras (Bolsa Independiente)
             </h3>
           </div>
-          <p className="font-mono text-xs text-slate-700">
+          <p className="font-mono text-xs text-slate-700 print:text-[10px]">
             Lote: <strong>{lote.id}</strong> · OT: <strong>{lote.orden_trabajo_id || 'Sin OT'}</strong>
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-          {piedras.map((piedra) => {
+        <QrPrintGrid
+          theme="light"
+          dataTestId="formato-lote-fina-qr-grid"
+          items={piedras.map((piedra) => {
             const token = qrById.get(piedra.id);
-            const qrUrl = `${appBaseUrl}/trazabilidad/${piedra.id}${token ? `?token=${token}` : ''}`;
-            return (
-              <div
-                key={piedra.id}
-                className="border border-dashed border-slate-600 rounded-lg p-3 flex flex-col items-center gap-1.5 bg-white break-inside-avoid text-center"
-              >
-                <span className="font-mono text-xs font-bold text-slate-950">{piedra.id}</span>
-                <div className="p-1.5 bg-white border border-slate-200 rounded">
-                  <QRCodeSVG value={qrUrl} size={88} />
-                </div>
-                <span className="text-[10px] text-slate-700">
-                  {piedra.peso_ct != null ? `${piedra.peso_ct} ct` : 'Peso s/r'}
-                  {piedra.piedra_padre_id ? ` · Recorte` : ''}
-                </span>
-              </div>
-            );
+            return {
+              id: piedra.id,
+              qrValue: `${appBaseUrl}/trazabilidad/${piedra.id}${token ? `?token=${token}` : ''}`,
+              pesoCt: piedra.peso_ct,
+              badge: piedra.piedra_padre_id ? 'Recorte' : undefined,
+            };
           })}
-        </div>
+        />
       </section>
     </div>
   );

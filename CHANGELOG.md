@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Changed (CR-2026-020 — Formato Compacto de Impresión QR en Cuadrícula para Papel Adhesivo)
+- **Frontend (`frontend/src/components/QrPrintGrid.jsx`, `frontend/src/components/QrPrintGrid.test.jsx`, `frontend/src/index.css`)**:
+  - Creado el componente reutilizable `QrPrintGrid` con cuadrícula compacta de 5 columnas en impresión (`print:grid-cols-5`), `gap-0` y bordes discontinuos compartidos (`border-dashed`) para cortar etiquetas en hoja Carta/A4 sin desperdiciar márgenes.
+  - Diseño horizontal compacto por etiqueta: QR de `56px` (`marginSize={0}`) a la izquierda + código (`TRZ-...` / ID) y peso (`ct`, omitido limpiamente cuando no está disponible) a la derecha.
+  - Configurada regla global `@media print { @page { margin: 5mm; } }` en `frontend/src/index.css` (manteniendo intacto el `@page` propio de `DossierViewer`).
+- **Integración (`FormatoLoteFinaPrint.jsx`, `LoteViewer.jsx`, `Recepcion.jsx`, `OrdenTrabajoViewer.jsx`, `StoneViewer.jsx`)**:
+  - Unificados los 5 puntos de impresión de QR con `QrPrintGrid`.
+  - Agregado el botón **"Imprimir Solo QRs (Stickers)"** en `FormatoLoteFinaPrint.jsx` para alimentar papel adhesivo separado del formato normal.
+  - Corregido el modal `piedrasQrList` en `LoteViewer.jsx`, moviéndolo fuera del contenedor `print:hidden` para permitir su impresión.
+
 ### Added / Fixed (CR-2026-019 — Soporte Nativo de Fotografías `.HEIC` / `.HEIF`)
 - **Backend (`backend/app/main.py`, `backend/requirements.txt`, `backend/tests/test_upload.py`)**:
   - Integrado `pillow-heif` (`register_heif_opener()`) en `POST /upload/image` para decodificar nativamente fotografías `.HEIC` y `.HEIF` (iPhone/iOS), conservando su orientación vertical (`irot`/EXIF), normalizando el modo de color a `RGB` y almacenándolas como `.webp` estándar.
