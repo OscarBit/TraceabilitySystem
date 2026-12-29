@@ -1,4 +1,22 @@
-{$CADDY_DOMAIN::80} {
+{
+    on_demand_tls {
+        ask http://frontend:80/
+    }
+}
+
+:80 {
+    redir https://{host}{uri} permanent
+}
+
+{$CADDY_DOMAIN:https://} {
+    tls internal {
+        on_demand
+    }
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
     # The frontend nginx container already routes /api/ to the backend container,
     # so Caddy only needs to forward all requests to the frontend container.
     reverse_proxy frontend:80

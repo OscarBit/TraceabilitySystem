@@ -8,6 +8,7 @@ import PhotoCaptureInput from '../components/PhotoCaptureInput';
 import QrPrintGrid from '../components/QrPrintGrid';
 import { formatCOP } from '../utils/currency';
 import { fetchAuth } from '../utils/api';
+import { useAppBaseUrl } from '../utils/appUrl';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToastStore } from '../store/useToastStore';
 
@@ -16,6 +17,7 @@ export default function Recepcion() {
   const [searchParams] = useSearchParams();
   const ordenIdParam = searchParams.get('orden_id');
   const isAdmin = useAuthStore((state) => state.isAdmin);
+  const appBaseUrl = useAppBaseUrl();
 
   const [ordenActiva, setOrdenActiva] = useState(null);
   const [ordenesAbiertas, setOrdenesAbiertas] = useState([]);
@@ -224,10 +226,6 @@ export default function Recepcion() {
   };
 
   if (loteGenerado) {
-    const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
-      ? import.meta.env.VITE_APP_URL
-      : window.location.origin;
-
     const qrItems = [
       {
         id: loteGenerado.id,

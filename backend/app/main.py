@@ -18,7 +18,7 @@ app.add_middleware(
 )
 
 
-from app.routers import personas, lotes, piedras, dashboard, auth, procesos, ubicaciones, ordenes, tratamientos
+from app.routers import personas, lotes, piedras, dashboard, auth, procesos, ubicaciones, ordenes, tratamientos, system
 from app.migrations import run_non_destructive_migrations
 from app.database import engine
 
@@ -48,6 +48,7 @@ app.include_router(dashboard.router, dependencies=[Depends(get_current_user)])
 app.include_router(ubicaciones.router, dependencies=[Depends(get_current_user)])
 app.include_router(ordenes.router, dependencies=[Depends(get_current_user)])
 app.include_router(tratamientos.router, dependencies=[Depends(get_current_user)])
+app.include_router(system.router, dependencies=[Depends(get_current_user)])
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 HEIF_EXTENSIONS = (".heic", ".heif")

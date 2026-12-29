@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
+import { useAppBaseUrl } from '../utils/appUrl';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
@@ -23,6 +24,7 @@ export default function LoteViewer() {
   const user = useAuthStore((state) => state.user);
   const canManageDesk = isAdmin || ['Administrador', 'Operador'].includes(user?.rol);
   const canWorkshop = isAdmin || ['Administrador', 'Operador', 'Tallador'].includes(user?.rol);
+  const appBaseUrl = useAppBaseUrl();
 
   const [lote, setLote] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -503,10 +505,6 @@ export default function LoteViewer() {
   const quilatesRestantes = lote ? Math.max(0, Number(((lote.peso_total_ct || 0) - (lote.quilates_entregados || 0)).toFixed(2))) : 0;
   const totalAcumuladoTrasEntrega = (lote?.piedras_entregadas || 0) + (parseInt(piedrasEntregadas || 0, 10) || 0);
   const mostrarMotivoDiscrepancia = Boolean(!esEstimado && cerrarLote && lote && totalAcumuladoTrasEntrega < totalPiedrasEsperadas);
-
-  const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
-    ? import.meta.env.VITE_APP_URL
-    : window.location.origin;
 
   return (
     <div className="w-full max-w-6xl mx-auto flex flex-col gap-6">

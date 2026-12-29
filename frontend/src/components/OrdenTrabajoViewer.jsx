@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { fetchAuth } from '../utils/api';
+import { useAppBaseUrl } from '../utils/appUrl';
 import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import CurrencyInput from './CurrencyInput';
@@ -105,6 +106,7 @@ const computeOrdenSummary = (ot) => {
 };
 
 export default function OrdenTrabajoViewer() {
+  const appBaseUrl = useAppBaseUrl();
   const { id: ordenId } = useParams();
   const navigate = useNavigate();
   const isAdmin = useAuthStore((state) => state.isAdmin);
@@ -533,9 +535,6 @@ export default function OrdenTrabajoViewer() {
 
       {/* Códigos QR de Lotes */}
       {ot.lotes && ot.lotes.some((l) => l.is_active !== 0) && (() => {
-        const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
-          ? import.meta.env.VITE_APP_URL
-          : window.location.origin;
         const activeLotes = ot.lotes.filter((l) => l.is_active !== 0);
         return (
           <div

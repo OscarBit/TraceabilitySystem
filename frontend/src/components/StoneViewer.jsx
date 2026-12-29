@@ -6,6 +6,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import DynamicActorSelect from './DynamicActorSelect';
 import PhotoCaptureInput from './PhotoCaptureInput';
 import { fetchAuth } from '../utils/api';
+import { useAppBaseUrl } from '../utils/appUrl';
 import { useToastStore } from '../store/useToastStore';
 import QrPrintGrid from './QrPrintGrid';
 
@@ -44,6 +45,7 @@ export default function StoneViewer() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const qrToken = searchParams.get('token');
+  const appBaseUrl = useAppBaseUrl();
 
   const [activeTab, setActiveTab] = useState('Ingreso');
   const [formData, setFormData] = useState({});
@@ -540,10 +542,6 @@ export default function StoneViewer() {
     splitRecortes.some((r) => !(parseFloat(r.peso_ct) > 0)) ||
     !splitNota.trim() ||
     splitWeightExceeded;
-
-  const appBaseUrl = (import.meta.env.VITE_APP_URL && !import.meta.env.VITE_APP_URL.includes('localhost'))
-    ? import.meta.env.VITE_APP_URL
-    : window.location.origin;
 
   return (
     <div className="w-full max-w-4xl mx-auto bg-card rounded-2xl border border-border shadow-2xl p-6 flex flex-col gap-6">

@@ -137,9 +137,10 @@ ADMIN_NOMBRE=Administrador Principal
 # Frontend Settings
 VITE_API_URL=/api
 VITE_APP_URL=http://localhost:5173
+LAN_HOST_IP=
 
-# Caddy / SSL Settings (:80 para local sin SSL, o tu dominio para producción)
-CADDY_DOMAIN=:80
+# Caddy / SSL Settings ("https://" activa HTTPS interno en LAN; o tu dominio para producción)
+CADDY_DOMAIN=https://
 ```
 
 ## 🛡️ Persistencia de Datos, Transacciones ACID y Respaldos
@@ -269,12 +270,28 @@ Asegúrate de tener Docker y Docker Compose instalados. Para desplegar de forma 
    CADDY_DOMAIN=app.midominio.com
    VITE_APP_URL=https://app.midominio.com
    ```
-   *(Para entorno local en desarrollo, mantén `CADDY_DOMAIN=:80` para deshabilitar SSL y servir solo HTTP).*
+   *(Para red local sin dominio con HTTPS interno, mantén `CADDY_DOMAIN=https://` y define `LAN_HOST_IP=<IP-de-tu-PC>` para que los códigos QR generados desde `localhost` apunten a la IP LAN).*
 4. **Desplegar**: En la raíz del proyecto, ejecuta:
 ```bash
 docker-compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 Caddy se encargará automáticamente de obtener un certificado SSL válido y tu frontend estará disponible por HTTPS. La base de datos y las imágenes subidas están protegidas por volúmenes persistentes.
+
+### HTTPS en Red Local sin Dominio (Instructivo para iOS y Android)
+Por defecto, [Caddyfile](Caddyfile) habilita `tls internal` con `on_demand` en `https://` y redirige `:80` hacia HTTPS. Como el certificado es emitido por la CA interna de Caddy (`caddy_data`), cada teléfono debe confiar en ese certificado raíz **una única vez**:
+
+1. **Extraer el certificado raíz desde el servidor** (tras levantar Docker y abrir `https://<IP-LAN>` una vez):
+   ```bash
+   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-local-root.crt
+   ```
+2. **Instalar en iPhone / iPad (iOS / iPadOS):**
+   - Envía `caddy-local-root.crt` al iPhone y ábrelo en **Safari** o **Archivos** (*Perfil descargado* → **Cerrar**).
+   - Ve a **Ajustes → General → VPN y gestión de dispositivos**, selecciona **Caddy Local Authority** y toca **Instalar**.
+   - **Paso obligatorio en iOS:** Ve a **Ajustes → General → Información → Ajustes de confianza de certificados** y activa **Caddy Local Authority**.
+3. **Instalar en Android:**
+   - Copia `caddy-local-root.crt` en la carpeta *Descargas* del teléfono.
+   - Ve a **Ajustes → Seguridad y privacidad → Más ajustes de seguridad → Cifrado y credenciales → Instalar un certificado → Certificado de CA** *(en Samsung: **Ajustes → Seguridad y privacidad → Otros ajustes de seguridad → Instalar desde almacenamiento del dispositivo → Certificado de CA**)*.
+   - Selecciona `caddy-local-root.crt`, confirma **Instalar de todas formas** y elige **VPN y aplicaciones**.
 
 ## 🔒 Seguridad Avanzada
 

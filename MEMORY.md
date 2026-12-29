@@ -13,6 +13,10 @@ The project is a fully functional MVP with containerized deployment, formal doma
   - Frontend uses `vitest` and `@testing-library/react`.
 
 ## 🕒 Recent Milestones (October – December 2026)
+- **CR-2026-021 — Resolución Automática de IP LAN para Enlaces QR y Backup Semanal (Dec 2026)**:
+  - Added authenticated `GET /system/lan-info` (`backend/app/routers/system.py`) with `LAN_HOST_IP` env override for Docker, enabled `server.host: true` + `__DEV_LAN_IP__` in `frontend/vite.config.js`, and extracted shared `frontend/src/utils/appUrl.js` (`useAppBaseUrl`) across `Recepcion.jsx`, `LoteViewer.jsx`, `OrdenTrabajoViewer.jsx`, and `StoneViewer.jsx` so QR links automatically use the host LAN IP instead of `localhost`.
+  - Configured internal LAN HTTPS in `Caddyfile` (`tls internal` + `on_demand_tls`, `:80` -> `https://` redirect, security headers) and `docker-compose.yml` (`CADDY_DOMAIN=https://`), and documented the iOS/Android root certificate trust guide in `README.md`.
+  - Created `scripts/backup_venv.ps1` for `.venv` hot SQLite backups and registered weekly Wednesday Windows Scheduled Task `Tracker_Weekly_Wednesday_Backup`.
 - **CR-2026-020 — Formato Compacto de Impresión QR en Cuadrícula para Papel Adhesivo (Dec 2026)**:
   - Added `QrPrintGrid.jsx` (`print:grid-cols-5`, `gap-0`, shared `border-dashed` cut lines, horizontal `56px` QR + code + optional `peso_ct`) and `@page { margin: 5mm; }` in `frontend/src/index.css` for Letter/A4 adhesive sticker sheets (LaserJet Pro MFP M428fdw).
   - Integrated `QrPrintGrid` across `FormatoLoteFinaPrint.jsx` (adding **"Imprimir Solo QRs (Stickers)"**), `LoteViewer.jsx` (also fixing `piedrasQrList` modal placement outside `print:hidden`), `Recepcion.jsx`, `OrdenTrabajoViewer.jsx`, and `StoneViewer.jsx`.

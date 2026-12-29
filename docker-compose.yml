@@ -11,7 +11,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     environment:
-      - CADDY_DOMAIN=${CADDY_DOMAIN:-:80}
+      - CADDY_DOMAIN=${CADDY_DOMAIN:-https://}
 
   backend:
     build: 
@@ -25,6 +25,7 @@ services:
       - .env
     environment:
       - DATABASE_URL=sqlite:///./data/tracker.db
+      - LAN_HOST_IP=${LAN_HOST_IP:-}
     restart: always
 
   frontend:

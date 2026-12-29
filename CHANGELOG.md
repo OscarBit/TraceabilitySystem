@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added / Fixed (CR-2026-021 — Resolución Automática de IP LAN para Enlaces QR en Red Local y Backup Semanal)
+- **Backend (`backend/app/routers/system.py`, `backend/app/main.py`, `backend/tests/test_system_lan.py`)**:
+  - Agregado endpoint autenticado `GET /system/lan-info` (`Depends(get_current_user)`) que detecta la IPv4 privada principal del host (o usa `LAN_HOST_IP` si se define en entorno Docker/`.env`), evitando exponer información de red a clientes no autenticados.
+- **Frontend (`frontend/vite.config.js`, `frontend/src/utils/appUrl.js`, `frontend/src/utils/appUrl.test.js`, `Recepcion.jsx`, `LoteViewer.jsx`, `OrdenTrabajoViewer.jsx`, `StoneViewer.jsx`)**:
+  - Habilitado `server.host: true` e inyección `__DEV_LAN_IP__` en `vite.config.js` para desarrollo en red local.
+  - Extraído el helper compartido `appUrl.js` (`resolveAppBaseUrl`, `useAppBaseUrl`) que reemplaza automáticamente `localhost`/`127.0.0.1` por la IP LAN detectada al generar enlaces QR, manteniendo `VITE_APP_URL` explícito o `window.location.origin` cuando ya se accede por IP/dominio.
+- **Infraestructura y Respaldos (`Caddyfile`, `docker-compose.yml`, `.env.example`, `scripts/backup_venv.ps1`)**:
+  - Configurado HTTPS interno en `Caddyfile` (`tls internal` con `on_demand_tls`, redirección `:80` → `https://` y cabeceras de seguridad) para red local sin dominio.
+  - Agregada variable opcional `LAN_HOST_IP` en `docker-compose.yml` y `.env.example`.
+  - Agregado script `scripts/backup_venv.ps1` para ejecutar `backend/backup.py` desde `.venv` y programada la tarea semanal en Windows (`Tracker_Weekly_Wednesday_Backup`, cada miércoles a las 03:00).
+
 ### Added / Changed (CR-2026-020 — Formato Compacto de Impresión QR en Cuadrícula para Papel Adhesivo)
 - **Frontend (`frontend/src/components/QrPrintGrid.jsx`, `frontend/src/components/QrPrintGrid.test.jsx`, `frontend/src/index.css`)**:
   - Creado el componente reutilizable `QrPrintGrid` con cuadrícula compacta de 5 columnas en impresión (`print:grid-cols-5`), `gap-0` y bordes discontinuos compartidos (`border-dashed`) para cortar etiquetas en hoja Carta/A4 sin desperdiciar márgenes.
